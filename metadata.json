@@ -1,0 +1,6 @@
+{
+  "name": "Pavilion Arcade",
+  "description": "Curated browser games website featuring original action, platformer, puzzle, and strategy games.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

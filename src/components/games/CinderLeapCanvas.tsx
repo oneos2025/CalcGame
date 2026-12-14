@@ -1,0 +1,721 @@
+import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import {
+  CINDER_HEIGHT,
+  CINDER_WIDTH,
+  CinderLeapState,
+  createCinderLeapState,
+  stepCinderLeap,
+} from '../../games/cinder-leap/engine';
+import { soundEngine } from '../../utils/audio';
+import { createContactShadowTexture, createStudioScene } from '../../utils/threeSetup';
+import { RunOutcome, ShellPhase } from '../GameShell';
+
+interface CinderLeapCanvasProps {
+  phase: ShellPhase;
+  runId: number;
+  touchControls: boolean;
+  onGameOver: (outcome: RunOutcome) => void;
+}
+
+const S = 0.04; // 1200x720 -> 48 x 28.8 world units
+const MAX_PLATFORMS = 12;
+const MAX_EMBERS = 24;
+const MAX_SPARKS = 140;
+const TOWER_COUNT = 9;
+const TOWER_SPACING = 11.5;
+
+const _dummy = new THREE.Object3D();
+const _sparkColor = new THREE.Color();
+
+function toWorldX(x: number): number {
+  return (x - CINDER_WIDTH * 0.5) * S;
+}
+
+function toWorldY(y: number): number {
+  return (CINDER_HEIGHT * 0.5 - y) * S;
+}
+
+function createFacadeTexture(maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#1f2839';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle brick courses
+  ctx.fillStyle = '#182030';
+  for (let row = 0; row < 16; row++) {
+    const y = row * 16;
+    ctx.fillRect(0, y, 256, 2);
+    const offset = (row % 2) * 16;
+    for (let col = 0; col < 9; col++) {
+      ctx.fillRect(col * 32 + offset, y, 2, 16);
+    }
+  }
+
+  // Warm arched window bays
+  for (let wx = 28; wx < 240; wx += 74) {
+    for (let wy = 28; wy < 220; wy += 90) {
+      ctx.fillStyle = '#0f141f';
+      ctx.fillRect(wx, wy, 26, 40);
+      ctx.fillStyle = ((wx + wy) % 3 === 0) ? 'rgba(251, 191, 36, 0.34)' : 'rgba(251, 146, 60, 0.16)';
+      ctx.fillRect(wx + 4, wy + 4, 18, 32);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = maxAniso;
+  return tex;
+}
+
+interface PlatformSlot {
+  group: THREE.Group;
+  body: THREE.Mesh;
+  cornice: THREE.Mesh;
+  trim: THREE.Mesh;
+  lampGroup: THREE.Group;
+  chimneyGroup: THREE.Group;
+}
+
+interface EmberSlot {
+  group: THREE.Group;
+  core: THREE.Mesh;
+  ring: THREE.Mesh;
+}
+
+export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onGameOver }: CinderLeapCanvasProps) {
+  const mountRef = useRef<HTMLDivElement>(null);
+
+  const scoreRef = useRef<HTMLSpanElement>(null);
+  const distRef = useRef<HTMLSpanElement>(null);
+  const comboRef = useRef<HTMLSpanElement>(null);
+  const dashStateRef = useRef<HTMLSpanElement>(null);
+  const [hearts, setHearts] = useState(3);
+
+  const phaseRef = useRef<ShellPhase>(phase);
+  phaseRef.current = phase;
+
+  const onGameOverRef = useRef(onGameOver);
+  onGameOverRef.current = onGameOver;
+
+  const stateRef = useRef<CinderLeapState>(createCinderLeapState());
+  const jumpHeldRef = useRef(false);
+  const jumpJustPressedRef = useRef(false);
+  const jumpJustReleasedRef = useRef(false);
+  const dashJustPressedRef = useRef(false);
+  const lastHeartsRef = useRef(3);
+  const reportedRef = useRef(false);
+
+  useEffect(() => {
+    stateRef.current = createCinderLeapState();
+    lastHeartsRef.current = 3;
+    setHearts(3);
+    reportedRef.current = false;
+    jumpHeldRef.current = false;
+    jumpJustPressedRef.current = false;
+    jumpJustReleasedRef.current = false;
+    dashJustPressedRef.current = false;
+  }, [runId]);
+
+  useEffect(() => {
+    const mount = mountRef.current;
+    if (!mount) return;
+
+    const studio = createStudioScene(mount, {
+      backgroundColor: 0x111726,
+      fogColor: 0x191f32,
+      fogNear: 48,
+      fogFar: 138,
+      exposure: 1.12,
+    });
+    const { scene, renderer, maxAnisotropy } = studio;
+    renderer.domElement.setAttribute('data-testid', 'cinder-leap-canvas');
+
+    const camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.5, 220);
+    camera.position.set(-2.5, 3.2, 34.5);
+    camera.lookAt(1.5, 0.6, 0);
+
+    // Dusk lighting
+    const hemi = new THREE.HemisphereLight(0xc7d2fe, 0x422a22, 0.95);
+    scene.add(hemi);
+
+    const sunLight = new THREE.DirectionalLight(0xffb570, 2.25);
+    sunLight.position.set(22, 26, 22);
+    if (!studio.isSoftwareGl) {
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.set(1024, 1024);
+      sunLight.shadow.camera.near = 2;
+      sunLight.shadow.camera.far = 90;
+      sunLight.shadow.camera.left = -28;
+      sunLight.shadow.camera.right = 28;
+      sunLight.shadow.camera.top = 20;
+      sunLight.shadow.camera.bottom = -20;
+      sunLight.shadow.bias = -0.0005;
+    }
+    scene.add(sunLight);
+
+    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.75);
+    rimLight.position.set(-18, 10, -14);
+    scene.add(rimLight);
+
+    // True procedural 3D crescent moon + twilight horizon band
+    const skyGroup = new THREE.Group();
+    const moonShape = new THREE.Shape();
+    moonShape.absarc(0, 0, 2.5, Math.PI * 0.35, -Math.PI * 0.35, true);
+    moonShape.absarc(0.95, 0.35, 2.15, -Math.PI * 0.42, Math.PI * 0.42, false);
+    const moonMesh = new THREE.Mesh(
+      new THREE.ShapeGeometry(moonShape, 24),
+      new THREE.MeshBasicMaterial({ color: 0xfde68a, fog: false, side: THREE.DoubleSide })
+    );
+    moonMesh.position.set(17.5, 12.2, -52);
+    skyGroup.add(moonMesh);
+
+    // Distant twilight glow band
+    const horizonBand = new THREE.Mesh(
+      new THREE.PlaneGeometry(240, 22),
+      new THREE.MeshBasicMaterial({ color: 0x3b262d, fog: false, transparent: true, opacity: 0.45 })
+    );
+    horizonBand.position.set(0, -8, -56);
+    skyGroup.add(horizonBand);
+    scene.add(skyGroup);
+
+    // Parallax Gothic Spire Towers (2x4 warm gothic window grid)
+    const towerMat = new THREE.MeshStandardMaterial({ color: 0x182032, roughness: 0.85, metalness: 0.1 });
+    const spireMat = new THREE.MeshStandardMaterial({ color: 0x243047, roughness: 0.65, metalness: 0.25 });
+    const winMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+    const towers: { group: THREE.Group; baseIdx: number }[] = [];
+
+    for (let i = 0; i < TOWER_COUNT; i++) {
+      const tg = new THREE.Group();
+      const bh = 16 + ((i * 7) % 11);
+      const bw = 5.4 + (i % 2) * 1.4;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 4.5), towerMat);
+      body.position.y = -18 + bh * 0.5;
+      tg.add(body);
+
+      if (i % 2 === 0) {
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(bw * 0.48, 5.8, 4), spireMat);
+        spire.rotation.y = Math.PI * 0.25;
+        spire.position.y = -18 + bh + 2.9;
+        tg.add(spire);
+      }
+
+      for (let row = 0; row < 4; row++) {
+        for (let col = 0; col < 2; col++) {
+          if ((i + row + col) % 4 === 0) continue;
+          const pane = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.88, 0.12), winMat);
+          pane.position.set((col - 0.5) * 1.6, -18 + bh - 2.0 - row * 2.1, 2.3);
+          tg.add(pane);
+        }
+      }
+
+      tg.position.z = -18 - (i % 3) * 5;
+      scene.add(tg);
+      towers.push({ group: tg, baseIdx: i });
+    }
+
+    // Rooftop Platform Pool (clean crisp slate brick without UV stretching)
+    const facadeTex = createFacadeTexture(maxAnisotropy);
+    facadeTex.repeat.set(3, 1);
+    const buildingMat = new THREE.MeshStandardMaterial({
+      color: 0x242e42,
+      roughness: 0.82,
+      metalness: 0.1,
+    });
+    const corniceMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55, metalness: 0.25 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.4 });
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45, metalness: 0.7 });
+    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+    const chimneyBrickMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.78, metalness: 0.08 });
+    const chimneyRimMat = new THREE.MeshStandardMaterial({
+      color: 0xf97316,
+      emissive: 0x9a3412,
+      emissiveIntensity: 0.55,
+      roughness: 0.4,
+    });
+
+    const unitBox = new THREE.BoxGeometry(1, 1, 1);
+    const platformSlots: PlatformSlot[] = [];
+
+    for (let i = 0; i < MAX_PLATFORMS; i++) {
+      const group = new THREE.Group();
+      const body = new THREE.Mesh(unitBox, buildingMat);
+      body.receiveShadow = true;
+      const cornice = new THREE.Mesh(unitBox, corniceMat);
+      cornice.receiveShadow = true;
+      cornice.castShadow = true;
+      const trim = new THREE.Mesh(unitBox, trimMat);
+
+      const lampGroup = new THREE.Group();
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.5, 8), ironMat);
+      post.position.y = 1.25;
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.22, 6), ironMat);
+      cap.position.y = 2.68;
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), bulbMat);
+      bulb.position.y = 2.52;
+      lampGroup.add(post, cap, bulb);
+
+      const chimneyGroup = new THREE.Group();
+      const stack = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.75, 1.2), chimneyBrickMat);
+      stack.position.y = 0.875;
+      stack.castShadow = true;
+      const crown = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.24, 1.36), chimneyRimMat);
+      crown.position.y = 1.78;
+      chimneyGroup.add(stack, crown);
+
+      group.add(body, cornice, trim, lampGroup, chimneyGroup);
+      group.visible = false;
+      scene.add(group);
+      platformSlots.push({ group, body, cornice, trim, lampGroup, chimneyGroup });
+    }
+
+    // Lantern Ember Pool
+    const emberMat = new THREE.MeshPhysicalMaterial({
+      color: 0xfb923c,
+      emissive: 0xea580c,
+      emissiveIntensity: 0.85,
+      roughness: 0.2,
+      clearcoat: 0.8,
+    });
+    const emberCoreGeo = new THREE.OctahedronGeometry(0.42, 0);
+    const emberRingGeo = new THREE.TorusGeometry(0.62, 0.055, 8, 20);
+    const emberRingMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7, transparent: true, opacity: 0.72 });
+
+    const emberSlots: EmberSlot[] = [];
+    for (let i = 0; i < MAX_EMBERS; i++) {
+      const group = new THREE.Group();
+      const core = new THREE.Mesh(emberCoreGeo, emberMat);
+      const ring = new THREE.Mesh(emberRingGeo, emberRingMat);
+      group.add(core, ring);
+      group.visible = false;
+      scene.add(group);
+      emberSlots.push({ group, core, ring });
+    }
+
+    // Composite 7-Part Hooded Courier Model
+    const courierRoot = new THREE.Group();
+    const courierScaleGroup = new THREE.Group();
+    courierRoot.add(courierScaleGroup);
+
+    const cloakMat = new THREE.MeshPhysicalMaterial({ color: 0xf8fafc, roughness: 0.42, clearcoat: 0.3 });
+    const hoodMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
+    const scarfMat = new THREE.MeshStandardMaterial({
+      color: 0xfb923c,
+      emissive: 0x7c2d12,
+      emissiveIntensity: 0.3,
+      roughness: 0.35,
+    });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+
+    const cloakBody = new THREE.Mesh(new THREE.ConeGeometry(0.56, 1.35, 8), cloakMat);
+    cloakBody.position.y = 0.96;
+    cloakBody.castShadow = true;
+    courierScaleGroup.add(cloakBody);
+
+    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), hoodMat);
+    hood.position.set(0.06, 1.6, 0);
+    hood.castShadow = true;
+    courierScaleGroup.add(hood);
+
+    const eyes = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.24), eyeMat);
+    eyes.position.set(0.28, 1.6, 0);
+    courierScaleGroup.add(eyes);
+
+    const leftLegPivot = new THREE.Group();
+    leftLegPivot.position.set(0, 0.45, -0.15);
+    const leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.46, 8), cloakMat);
+    leftLeg.position.y = -0.22;
+    leftLegPivot.add(leftLeg);
+
+    const rightLegPivot = new THREE.Group();
+    rightLegPivot.position.set(0, 0.45, 0.15);
+    const rightLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.46, 8), cloakMat);
+    rightLeg.position.y = -0.22;
+    rightLegPivot.add(rightLeg);
+    courierScaleGroup.add(leftLegPivot, rightLegPivot);
+
+    // 2-segment trailing scarf
+    const scarfA = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.16, 0.22), scarfMat);
+    scarfA.position.set(-0.48, 1.4, 0);
+    const scarfB = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.13, 0.18), scarfMat);
+    scarfB.position.set(-1.02, 1.28, 0);
+    courierScaleGroup.add(scarfA, scarfB);
+    scene.add(courierRoot);
+
+    // Grounded Contact Shadow
+    const shadowTex = createContactShadowTexture();
+    const courierShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.4, 1.4),
+      new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.72 })
+    );
+    courierShadow.rotation.x = -Math.PI * 0.5;
+    courierShadow.visible = false;
+    scene.add(courierShadow);
+
+    // Pooled InstancedMesh Particles
+    const sparkGeo = new THREE.OctahedronGeometry(0.18, 0);
+    const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const sparkMesh = new THREE.InstancedMesh(sparkGeo, sparkMat, MAX_SPARKS);
+    sparkMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    sparkMesh.count = 0;
+    scene.add(sparkMesh);
+
+    const updateSize = () => {
+      studio.resize(mount.clientWidth, mount.clientHeight, camera);
+    };
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(mount);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (phaseRef.current !== 'playing') return;
+      const k = e.key.toLowerCase();
+      if (k === ' ' || k === 'w' || k === 'arrowup') {
+        e.preventDefault();
+        if (!jumpHeldRef.current) jumpJustPressedRef.current = true;
+        jumpHeldRef.current = true;
+      } else if (k === 'shift' || k === 'k' || k === 'x') {
+        e.preventDefault();
+        dashJustPressedRef.current = true;
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if (k === ' ' || k === 'w' || k === 'arrowup') {
+        if (jumpHeldRef.current) jumpJustReleasedRef.current = true;
+        jumpHeldRef.current = false;
+      }
+    };
+
+    const onPointerDown = () => {
+      if (phaseRef.current !== 'playing') return;
+      jumpJustPressedRef.current = true;
+      jumpHeldRef.current = true;
+    };
+    const onPointerUp = () => {
+      if (jumpHeldRef.current) jumpJustReleasedRef.current = true;
+      jumpHeldRef.current = false;
+    };
+
+    const clearInputs = () => {
+      jumpHeldRef.current = false;
+      jumpJustPressedRef.current = false;
+      jumpJustReleasedRef.current = false;
+      dashJustPressedRef.current = false;
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('blur', clearInputs);
+    document.addEventListener('visibilitychange', clearInputs);
+
+    const stopLoop = studio.startLoop((dt) => {
+      const s = stateRef.current;
+
+      if (phaseRef.current === 'playing' && !s.gameOver) {
+        const ev = stepCinderLeap(s, dt, {
+          jumpHeld: jumpHeldRef.current,
+          jumpJustPressed: jumpJustPressedRef.current,
+          jumpJustReleased: jumpJustReleasedRef.current,
+          dashJustPressed: dashJustPressedRef.current,
+        });
+        jumpJustPressedRef.current = false;
+        jumpJustReleasedRef.current = false;
+        dashJustPressedRef.current = false;
+
+        if (ev.jumped) soundEngine.play('jump');
+        if (ev.landed) soundEngine.play('land');
+        if (ev.dashed) soundEngine.play('dash');
+        if (ev.emberCollected) soundEngine.play('pickup');
+        if (ev.hurt) soundEngine.play('hurt');
+
+        if (s.hearts !== lastHeartsRef.current) {
+          lastHeartsRef.current = s.hearts;
+          setHearts(s.hearts);
+        }
+
+        if (s.gameOver && !reportedRef.current) {
+          reportedRef.current = true;
+          setTimeout(() => {
+            onGameOverRef.current({
+              score: s.score,
+              won: s.distance >= 400,
+              summaryLabel: `${Math.round(s.distance)}m Traversed · ${s.embersCount} Embers Collected`,
+              metrics: [
+                { label: 'Score', value: s.score.toLocaleString() },
+                { label: 'Distance', value: `${Math.round(s.distance)}m` },
+                { label: 'Embers', value: String(s.embersCount) },
+              ],
+            });
+          }, 420);
+        }
+      }
+
+      if (scoreRef.current) scoreRef.current.textContent = Math.round(s.score).toLocaleString();
+      if (distRef.current) distRef.current.textContent = `${Math.round(s.distance)}m`;
+      if (comboRef.current) comboRef.current.textContent = `x${s.combo}`;
+      if (dashStateRef.current) {
+        dashStateRef.current.textContent = s.player.canAirDash ? 'READY' : 'RECHARGE';
+        dashStateRef.current.className = s.player.canAirDash
+          ? 'font-mono text-xs font-semibold text-amber-400'
+          : 'font-mono text-xs font-semibold text-slate-500';
+      }
+
+      // Sync parallax towers
+      const totalSpan = TOWER_COUNT * TOWER_SPACING;
+      const scroll = s.distance * 0.24;
+      for (let i = 0; i < TOWER_COUNT; i++) {
+        const tw = towers[i];
+        let x = ((tw.baseIdx * TOWER_SPACING - scroll) % totalSpan + totalSpan) % totalSpan;
+        x -= totalSpan * 0.5;
+        tw.group.position.x = x;
+      }
+
+      // Sync Rooftop Platforms
+      for (let i = 0; i < MAX_PLATFORMS; i++) {
+        const slot = platformSlots[i];
+        const pf = s.platforms[i];
+        if (!pf) {
+          slot.group.visible = false;
+          continue;
+        }
+        slot.group.visible = true;
+        const w = pf.width * S;
+        const h = pf.height * S;
+        const cx = toWorldX(pf.x + pf.width * 0.5);
+        const topY = toWorldY(pf.y);
+        slot.group.position.set(cx, topY, 0);
+
+        slot.body.scale.set(w, h, 5.2);
+        slot.body.position.set(0, -h * 0.5, 0);
+
+        slot.cornice.scale.set(w + 0.35, 0.56, 5.7);
+        slot.cornice.position.set(0, -0.28, 0);
+
+        slot.trim.scale.set(w + 0.4, 0.14, 5.8);
+        slot.trim.position.set(0, -0.05, 0);
+
+        if (pf.width > 300) {
+          slot.lampGroup.visible = true;
+          slot.lampGroup.position.set(-w * 0.5 + 1.7, 0, -1.6);
+        } else {
+          slot.lampGroup.visible = false;
+        }
+
+        if (pf.hasChimney && pf.chimneyX !== undefined) {
+          slot.chimneyGroup.visible = true;
+          slot.chimneyGroup.position.set((pf.chimneyX - (pf.x + pf.width * 0.5)) * S, 0, 0);
+        } else {
+          slot.chimneyGroup.visible = false;
+        }
+      }
+
+      // Sync Embers
+      let emIdx = 0;
+      for (let i = 0; i < s.embers.length && emIdx < MAX_EMBERS; i++) {
+        const em = s.embers[i];
+        if (em.collected) continue;
+        const slot = emberSlots[emIdx++];
+        slot.group.visible = true;
+        const bob = Math.sin(s.elapsed * 5 + em.bobOffset) * 0.22;
+        slot.group.position.set(toWorldX(em.x), toWorldY(em.y) + bob, 0);
+        slot.core.rotation.y = s.elapsed * 2.4 + em.bobOffset;
+        slot.core.rotation.x = Math.sin(s.elapsed * 1.8) * 0.35;
+        slot.ring.rotation.y = -s.elapsed * 1.6;
+        slot.ring.rotation.x = Math.PI * 0.25;
+      }
+      for (let i = emIdx; i < MAX_EMBERS; i++) {
+        emberSlots[i].group.visible = false;
+      }
+
+      // Sync Courier
+      const pl = s.player;
+      const blink = s.invulnTimer > 0 && Math.floor(s.invulnTimer * 18) % 2 === 1;
+      courierRoot.visible = !blink;
+      const footWorldX = toWorldX(pl.x);
+      const footWorldY = toWorldY(pl.y + pl.height);
+      const runBob = pl.grounded ? Math.abs(Math.sin(pl.gaitPhase)) * 0.12 : 0;
+      courierRoot.position.set(footWorldX, footWorldY + runBob, 0);
+      courierScaleGroup.scale.set(pl.scaleX, pl.scaleY, 1);
+
+      const stride = pl.grounded ? Math.sin(pl.gaitPhase) * 0.65 : 0.45;
+      leftLegPivot.rotation.z = -stride;
+      rightLegPivot.rotation.z = stride;
+      scarfA.rotation.z = -0.18 + Math.sin(s.elapsed * 14) * 0.18;
+      scarfB.position.y = 1.28 + Math.sin(s.elapsed * 14 - 0.8) * 0.18;
+      scarfB.rotation.z = -0.28 + Math.cos(s.elapsed * 14) * 0.22;
+
+      // Ground contact shadow onto rooftop under courier
+      let shadowFloorY = -999;
+      for (let i = 0; i < s.platforms.length; i++) {
+        const pf = s.platforms[i];
+        if (pl.x >= pf.x - 10 && pl.x <= pf.x + pf.width + 10) {
+          const topY = toWorldY(pf.y);
+          if (topY <= footWorldY + 0.15 && topY > shadowFloorY) {
+            shadowFloorY = topY;
+          }
+        }
+      }
+      if (shadowFloorY > -50 && !blink) {
+        const heightAbove = Math.max(0, footWorldY - shadowFloorY);
+        const fade = Math.max(0, 1 - heightAbove / 7);
+        courierShadow.visible = fade > 0.05;
+        courierShadow.position.set(footWorldX, shadowFloorY + 0.03, 0);
+        const sc = 0.8 + (1 - fade) * 0.45;
+        courierShadow.scale.set(sc, sc, 1);
+        (courierShadow.material as THREE.MeshBasicMaterial).opacity = fade * 0.72;
+      } else {
+        courierShadow.visible = false;
+      }
+
+      // Sync Instanced Particles
+      let pCount = 0;
+      for (let i = 0; i < s.particles.length && pCount < MAX_SPARKS; i++) {
+        const pt = s.particles[i];
+        if (!pt.active) continue;
+        const lifeRatio = Math.max(0, pt.life / pt.maxLife);
+        _dummy.position.set(toWorldX(pt.x), toWorldY(pt.y), 0.35);
+        _dummy.rotation.set(s.elapsed * 4 + i, s.elapsed * 3, 0);
+        _dummy.scale.setScalar(Math.max(0.08, pt.size * 0.065 * lifeRatio));
+        _dummy.updateMatrix();
+        sparkMesh.setMatrixAt(pCount, _dummy.matrix);
+        _sparkColor.set(pt.color);
+        sparkMesh.setColorAt(pCount, _sparkColor);
+        pCount++;
+      }
+      sparkMesh.count = pCount;
+      sparkMesh.instanceMatrix.needsUpdate = true;
+      if (sparkMesh.instanceColor) sparkMesh.instanceColor.needsUpdate = true;
+
+      // Subtle camera lead & trauma shake
+      const shake = s.trauma > 0 ? s.trauma * s.trauma * 0.45 : 0;
+      camera.position.set(
+        -2.5 + (Math.random() - 0.5) * shake,
+        3.2 + (footWorldY * 0.12) + (Math.random() - 0.5) * shake,
+        34.5
+      );
+      camera.lookAt(1.5, 0.5 + footWorldY * 0.15, 0);
+
+      renderer.render(scene, camera);
+    });
+
+    return () => {
+      stopLoop();
+      ro.disconnect();
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('blur', clearInputs);
+      document.removeEventListener('visibilitychange', clearInputs);
+      facadeTex.dispose();
+      shadowTex.dispose();
+      studio.dispose();
+    };
+  }, []);
+
+  return (
+    <div className="relative w-full h-full bg-[#111726] overflow-hidden touch-none select-none">
+      <div ref={mountRef} className="w-full h-full" />
+
+      {phase !== 'title' && (
+        <div className="fixed inset-0 pointer-events-none z-10">
+          <div className="absolute top-16 left-3 right-3 sm:top-4 sm:left-4 sm:right-auto inline-flex items-center justify-between sm:justify-start gap-2.5 sm:gap-4 bg-[#141925]/92 border border-white/15 rounded-lg px-3 py-2 sm:px-4 sm:py-3 shadow-lg">
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-slate-400">Vitality</div>
+              <div className="flex items-center gap-1 sm:gap-1.5 mt-1" aria-label={`Hearts ${hearts} of 3`}>
+                {Array.from({ length: 3 }, (_, idx) => (
+                  <span
+                    key={idx}
+                    className={`w-3 sm:w-3.5 h-3 sm:h-3.5 rounded-sm border ${
+                      idx < hearts ? 'bg-orange-400 border-orange-200' : 'bg-slate-800 border-slate-700'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="h-6 sm:h-7 w-px bg-white/10" />
+
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-slate-400">Score</div>
+              <div className="flex items-baseline gap-1.5 sm:gap-2">
+                <span ref={scoreRef} className="font-mono text-base sm:text-xl font-bold text-amber-400 tabular-nums leading-none">
+                  0
+                </span>
+                <span ref={comboRef} className="font-mono text-xs font-semibold text-slate-300 tabular-nums">
+                  x1
+                </span>
+              </div>
+            </div>
+
+            <div className="h-6 sm:h-7 w-px bg-white/10" />
+
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-slate-400">Dist</div>
+              <span ref={distRef} className="font-mono text-base sm:text-lg font-bold text-white tabular-nums leading-none">
+                0m
+              </span>
+            </div>
+
+            <div className="h-6 sm:h-7 w-px bg-white/10" />
+
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-slate-400">Air Dash</div>
+              <span ref={dashStateRef} className="font-mono text-[11px] sm:text-xs font-semibold text-amber-400">
+                READY
+              </span>
+            </div>
+          </div>
+
+          {showTouch && phase === 'playing' && (
+            <div data-testid="cinder-touch-controls" className="absolute inset-x-0 bottom-0 p-4 flex items-end justify-between pointer-events-none">
+              <button
+                type="button"
+                aria-label="Jump"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  jumpJustPressedRef.current = true;
+                  jumpHeldRef.current = true;
+                }}
+                onPointerUp={(e) => {
+                  e.stopPropagation();
+                  if (jumpHeldRef.current) jumpJustReleasedRef.current = true;
+                  jumpHeldRef.current = false;
+                }}
+                onPointerCancel={() => {
+                  if (jumpHeldRef.current) jumpJustReleasedRef.current = true;
+                  jumpHeldRef.current = false;
+                }}
+                className="pointer-events-auto h-16 px-7 rounded-2xl bg-[#141925]/92 active:bg-slate-200 active:text-[#0A0D13] border border-white/25 text-white font-mono text-sm font-bold touch-none select-none shadow-lg"
+              >
+                JUMP
+              </button>
+
+              <button
+                type="button"
+                aria-label="Air Dash"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  dashJustPressedRef.current = true;
+                }}
+                className="pointer-events-auto h-16 px-6 rounded-2xl bg-orange-500/92 active:bg-orange-300 border border-orange-300/60 text-[#0A0D13] font-mono text-sm font-bold touch-none select-none shadow-lg"
+              >
+                AIR DASH
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

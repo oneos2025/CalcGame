@@ -1,0 +1,589 @@
+export interface Vec2 {
+  x: number;
+  y: number;
+}
+
+export interface SkidMark {
+  active: boolean;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  alpha: number;
+}
+
+export interface RaceParticle {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+export interface ApexInput {
+  throttle: boolean;
+  brake: boolean;
+  steerLeft: boolean;
+  steerRight: boolean;
+  boost: boolean;
+}
+
+export interface ApexEvents {
+  lapCompleted: boolean;
+  raceFinished: boolean;
+  boostPadHit: boolean;
+  barrierHit: boolean;
+  checkpointHit: boolean;
+}
+
+export interface ApexCar {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  steerVisual: number;
+  speed: number;
+  boostEnergy: number; // 0..100
+  isBoosting: boolean;
+  onTrack: boolean;
+  onKerb: boolean;
+  offTrack: boolean;
+  driftFactor: number;
+}
+
+export interface ApexCircuitState {
+  worldWidth: number;
+  worldHeight: number;
+  totalLaps: number;
+  lap: number; // 1..3
+  nextCheckpoint: number; // 0..3 (3 means ready to cross finish)
+  lastSegIndex: number;
+  raceStarted: boolean;
+  finished: boolean;
+  totalTime: number;
+  currentLapTime: number;
+  bestLapTime: number | null;
+  lapTimes: number[];
+  ghostDist: number;
+  trauma: number;
+  car: ApexCar;
+  skids: SkidMark[];
+  skidCursor: number;
+  particles: RaceParticle[];
+  particleCursor: number;
+  boostPads: { x: number; y: number; angle: number; segIndex: number }[];
+}
+
+export const WORLD_WIDTH = 1900;
+export const WORLD_HEIGHT = 1300;
+export const TRACK_HALF_WIDTH = 74;
+export const TOTAL_LAPS = 3;
+
+const CONTROL_POINTS: Vec2[] = [
+  { x: 760, y: 1085 },
+  { x: 1180, y: 1085 },
+  { x: 1580, y: 1040 },
+  { x: 1700, y: 780 },
+  { x: 1410, y: 690 },
+  { x: 1210, y: 495 },
+  { x: 1625, y: 315 },
+  { x: 1520, y: 125 },
+  { x: 980, y: 150 },
+  { x: 520, y: 165 },
+  { x: 210, y: 275 },
+  { x: 235, y: 510 },
+  { x: 590, y: 615 },
+  { x: 290, y: 805 },
+  { x: 260, y: 1045 },
+  { x: 520, y: 1085 },
+];
+
+function catmullRom(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: number): Vec2 {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return {
+    x:
+      0.5 *
+      (2 * p1.x +
+        (-p0.x + p2.x) * t +
+        (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+        (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+    y:
+      0.5 *
+      (2 * p1.y +
+        (-p0.y + p2.y) * t +
+        (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+        (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
+  };
+}
+
+function buildTrackSamples(samplesPerSeg = 16): {
+  points: Vec2[];
+  cumDist: number[];
+  totalLength: number;
+} {
+  const points: Vec2[] = [];
+  const n = CONTROL_POINTS.length;
+  for (let i = 0; i < n; i++) {
+    const p0 = CONTROL_POINTS[(i - 1 + n) % n];
+    const p1 = CONTROL_POINTS[i];
+    const p2 = CONTROL_POINTS[(i + 1) % n];
+    const p3 = CONTROL_POINTS[(i + 2) % n];
+    for (let s = 0; s < samplesPerSeg; s++) {
+      points.push(catmullRom(p0, p1, p2, p3, s / samplesPerSeg));
+    }
+  }
+
+  const cumDist: number[] = [0];
+  let totalLength = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    totalLength += Math.hypot(b.x - a.x, b.y - a.y);
+    cumDist.push(totalLength);
+  }
+  return { points, cumDist, totalLength };
+}
+
+export const TRACK_DATA = buildTrackSamples(18);
+export const TRACK_POINTS = TRACK_DATA.points;
+export const TRACK_LENGTH = TRACK_DATA.totalLength;
+
+// Checkpoint segment indices around the circuit
+export const CHECKPOINT_SEGMENTS = [
+  Math.floor(TRACK_POINTS.length * 0.25),
+  Math.floor(TRACK_POINTS.length * 0.5),
+  Math.floor(TRACK_POINTS.length * 0.75),
+];
+
+const MAX_SKIDS = 240;
+const MAX_PARTICLES = 140;
+
+export function getTrackTangent(segIndex: number): number {
+  const n = TRACK_POINTS.length;
+  const a = TRACK_POINTS[segIndex % n];
+  const b = TRACK_POINTS[(segIndex + 1) % n];
+  return Math.atan2(b.y - a.y, b.x - a.x);
+}
+
+export function getPointAtDistance(dist: number): { x: number; y: number; angle: number } {
+  const wrapped = ((dist % TRACK_LENGTH) + TRACK_LENGTH) % TRACK_LENGTH;
+  const { cumDist, points } = TRACK_DATA;
+  let idx = 0;
+  for (let i = 0; i < points.length; i++) {
+    if (cumDist[i + 1] >= wrapped) {
+      idx = i;
+      break;
+    }
+  }
+  const segLen = Math.max(0.001, cumDist[idx + 1] - cumDist[idx]);
+  const t = (wrapped - cumDist[idx]) / segLen;
+  const a = points[idx];
+  const b = points[(idx + 1) % points.length];
+  return {
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+    angle: Math.atan2(b.y - a.y, b.x - a.x),
+  };
+}
+
+export function findNearestTrackSample(x: number, y: number): {
+  segIndex: number;
+  dist: number;
+  nearestX: number;
+  nearestY: number;
+} {
+  let bestIdx = 0;
+  let bestDistSq = Infinity;
+  let bestX = TRACK_POINTS[0].x;
+  let bestY = TRACK_POINTS[0].y;
+  const n = TRACK_POINTS.length;
+
+  for (let i = 0; i < n; i++) {
+    const a = TRACK_POINTS[i];
+    const b = TRACK_POINTS[(i + 1) % n];
+    const abx = b.x - a.x;
+    const aby = b.y - a.y;
+    const abLenSq = abx * abx + aby * aby || 1;
+    const t = Math.max(0, Math.min(1, ((x - a.x) * abx + (y - a.y) * aby) / abLenSq));
+    const px = a.x + abx * t;
+    const py = a.y + aby * t;
+    const dSq = (x - px) * (x - px) + (y - py) * (y - py);
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestIdx = i;
+      bestX = px;
+      bestY = py;
+    }
+  }
+
+  return {
+    segIndex: bestIdx,
+    dist: Math.sqrt(bestDistSq),
+    nearestX: bestX,
+    nearestY: bestY,
+  };
+}
+
+export function createApexCircuitState(): ApexCircuitState {
+  // Spawn on starting grid behind Start/Finish gantry facing east
+  const startSeg = TRACK_POINTS.length - 5;
+  const startPt = TRACK_POINTS[startSeg];
+  const startAngle = getTrackTangent(startSeg);
+
+  const boostPadIndices = [
+    15,
+    Math.floor(TRACK_POINTS.length * 0.56),
+    Math.floor(TRACK_POINTS.length * 0.89),
+  ];
+  const boostPads = boostPadIndices.map((seg) => ({
+    x: TRACK_POINTS[seg].x,
+    y: TRACK_POINTS[seg].y,
+    angle: getTrackTangent(seg),
+    segIndex: seg,
+  }));
+
+  return {
+    worldWidth: WORLD_WIDTH,
+    worldHeight: WORLD_HEIGHT,
+    totalLaps: TOTAL_LAPS,
+    lap: 1,
+    nextCheckpoint: 0,
+    lastSegIndex: startSeg,
+    raceStarted: false,
+    finished: false,
+    totalTime: 0,
+    currentLapTime: 0,
+    bestLapTime: null,
+    lapTimes: [],
+    ghostDist: TRACK_DATA.cumDist[startSeg],
+    trauma: 0,
+    car: {
+      x: startPt.x,
+      y: startPt.y,
+      vx: 0,
+      vy: 0,
+      angle: startAngle,
+      steerVisual: 0,
+      speed: 0,
+      boostEnergy: 100,
+      isBoosting: false,
+      onTrack: true,
+      onKerb: false,
+      offTrack: false,
+      driftFactor: 0,
+    },
+    skids: Array.from({ length: MAX_SKIDS }, () => ({
+      active: false,
+      x1: 0,
+      y1: 0,
+      x2: 0,
+      y2: 0,
+      alpha: 0,
+    })),
+    skidCursor: 0,
+    particles: Array.from({ length: MAX_PARTICLES }, () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      size: 2,
+      life: 0,
+      maxLife: 0.3,
+      color: '#F59E0B',
+    })),
+    particleCursor: 0,
+    boostPads,
+  };
+}
+
+function addSkid(state: ApexCircuitState, x1: number, y1: number, x2: number, y2: number, alpha = 0.45) {
+  const s = state.skids[state.skidCursor];
+  s.active = true;
+  s.x1 = x1;
+  s.y1 = y1;
+  s.x2 = x2;
+  s.y2 = y2;
+  s.alpha = alpha;
+  state.skidCursor = (state.skidCursor + 1) % MAX_SKIDS;
+}
+
+function emitRaceParticle(
+  state: ApexCircuitState,
+  x: number,
+  y: number,
+  vx: number,
+  vy: number,
+  size: number,
+  maxLife: number,
+  color: string
+) {
+  const p = state.particles[state.particleCursor];
+  p.active = true;
+  p.x = x;
+  p.y = y;
+  p.vx = vx;
+  p.vy = vy;
+  p.size = size;
+  p.life = maxLife;
+  p.maxLife = maxLife;
+  p.color = color;
+  state.particleCursor = (state.particleCursor + 1) % MAX_PARTICLES;
+}
+
+export function stepApexCircuit(state: ApexCircuitState, rawDt: number, input: ApexInput): ApexEvents {
+  const events: ApexEvents = {
+    lapCompleted: false,
+    raceFinished: false,
+    boostPadHit: false,
+    barrierHit: false,
+    checkpointHit: false,
+  };
+
+  if (state.finished) return events;
+
+  const dt = Math.min(Math.max(rawDt, 0), 0.05);
+  state.trauma = Math.max(0, state.trauma - dt * 2.5);
+
+  // Update pooled particles
+  for (let i = 0; i < state.particles.length; i++) {
+    const p = state.particles[i];
+    if (!p.active) continue;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.life -= dt;
+    if (p.life <= 0) p.active = false;
+  }
+
+  // Start clock on first player throttle/steer/boost input
+  if (!state.raceStarted && (input.throttle || input.brake || input.boost || input.steerLeft || input.steerRight)) {
+    state.raceStarted = true;
+  }
+
+  if (state.raceStarted) {
+    state.totalTime += dt;
+    state.currentLapTime += dt;
+    // Target ghost pace ~205 px/s around the circuit
+    state.ghostDist = (state.ghostDist + 235 * dt) % TRACK_LENGTH;
+  }
+
+  const car = state.car;
+  const prevX = car.x;
+  const prevY = car.y;
+
+  // Boost management
+  if (input.boost && car.boostEnergy > 4 && (input.throttle || car.speed > 60)) {
+    car.isBoosting = true;
+    car.boostEnergy = Math.max(0, car.boostEnergy - 38 * dt);
+  } else {
+    car.isBoosting = false;
+    car.boostEnergy = Math.min(100, car.boostEnergy + 13 * dt);
+  }
+
+  const fwdX = Math.cos(car.angle);
+  const fwdY = Math.sin(car.angle);
+  const rightX = -fwdY;
+  const rightY = fwdX;
+
+  let forwardVel = car.vx * fwdX + car.vy * fwdY;
+  let lateralVel = car.vx * rightX + car.vy * rightY;
+
+  // Steering authority scales with speed
+  const steerDir = (input.steerRight ? 1 : 0) - (input.steerLeft ? 1 : 0);
+  car.steerVisual += (steerDir - car.steerVisual) * Math.min(1, dt * 12);
+  const speedRatio = Math.min(1, Math.abs(forwardVel) / 170);
+  const reverseSign = forwardVel >= -10 ? 1 : -1;
+  const turnRate = 3.15 * (0.35 + 0.65 * speedRatio) * (car.offTrack ? 0.78 : 1);
+  if (Math.abs(forwardVel) > 12) {
+    car.angle += steerDir * turnRate * reverseSign * dt;
+  }
+
+  // Acceleration / braking
+  const maxForwardSpeed = car.isBoosting ? 560 : car.offTrack ? 225 : 435;
+  const accel = car.isBoosting ? 640 : 420;
+  if (input.throttle) {
+    forwardVel += accel * dt;
+  } else if (input.brake) {
+    if (forwardVel > 20) {
+      forwardVel -= 580 * dt;
+    } else {
+      forwardVel -= 220 * dt;
+    }
+  } else {
+    // Rolling drag
+    forwardVel *= Math.pow(0.45, dt);
+  }
+
+  // Clamp top speeds
+  if (forwardVel > maxForwardSpeed) {
+    forwardVel += (maxForwardSpeed - forwardVel) * Math.min(1, dt * 5);
+  }
+  forwardVel = Math.max(-140, forwardVel);
+
+  // Off-track drag
+  if (car.offTrack && forwardVel > 230) {
+    forwardVel *= Math.pow(0.32, dt);
+  }
+
+  // Lateral tire grip (lower grip when boosting/sharp turning creates satisfying drift slip)
+  const grip = car.offTrack ? 4.2 : Math.abs(steerDir) > 0 && Math.abs(forwardVel) > 280 ? 5.6 : 8.5;
+  lateralVel *= Math.exp(-grip * dt);
+  car.driftFactor = Math.min(1, Math.abs(lateralVel) / 110);
+
+  const newFwdX = Math.cos(car.angle);
+  const newFwdY = Math.sin(car.angle);
+  const newRightX = -newFwdY;
+  const newRightY = newFwdX;
+
+  car.vx = newFwdX * forwardVel + newRightX * lateralVel;
+  car.vy = newFwdY * forwardVel + newRightY * lateralVel;
+  car.speed = Math.hypot(car.vx, car.vy);
+
+  car.x += car.vx * dt;
+  car.y += car.vy * dt;
+
+  // Track surface & guardrail resolution
+  const nearest = findNearestTrackSample(car.x, car.y);
+  car.onTrack = nearest.dist <= TRACK_HALF_WIDTH;
+  car.onKerb = nearest.dist > TRACK_HALF_WIDTH && nearest.dist <= TRACK_HALF_WIDTH + 14;
+  car.offTrack = nearest.dist > TRACK_HALF_WIDTH + 14;
+
+  if (car.onKerb && car.speed > 180) {
+    state.trauma = Math.min(0.25, state.trauma + 0.04);
+  }
+
+  // Outer guardrail wall at TRACK_HALF_WIDTH + 52
+  const maxCorridor = TRACK_HALF_WIDTH + 52;
+  if (nearest.dist > maxCorridor) {
+    const nx = (car.x - nearest.nearestX) / (nearest.dist || 1);
+    const ny = (car.y - nearest.nearestY) / (nearest.dist || 1);
+    car.x = nearest.nearestX + nx * maxCorridor;
+    car.y = nearest.nearestY + ny * maxCorridor;
+    const dot = car.vx * nx + car.vy * ny;
+    if (dot > 0) {
+      car.vx -= 1.45 * dot * nx;
+      car.vy -= 1.45 * dot * ny;
+      car.vx *= 0.72;
+      car.vy *= 0.72;
+      if (car.speed > 120) {
+        state.trauma = Math.min(0.65, state.trauma + 0.25);
+        for (let i = 0; i < 8; i++) {
+          emitRaceParticle(
+            state,
+            car.x,
+            car.y,
+            (Math.random() - 0.5) * 200,
+            (Math.random() - 0.5) * 200,
+            2.6,
+            0.26,
+            '#FDBA74'
+          );
+        }
+        events.barrierHit = true;
+      }
+    }
+  }
+
+  // Boost pads check
+  for (let i = 0; i < state.boostPads.length; i++) {
+    const pad = state.boostPads[i];
+    if (Math.hypot(car.x - pad.x, car.y - pad.y) < 34) {
+      car.boostEnergy = Math.min(100, car.boostEnergy + 35 * dt * 10);
+      car.vx += newFwdX * 140 * dt * 8;
+      car.vy += newFwdY * 140 * dt * 8;
+      if (Math.random() < 0.35) {
+        emitRaceParticle(state, car.x, car.y, -car.vx * 0.2, -car.vy * 0.2, 3, 0.22, '#38BDF8');
+      }
+      events.boostPadHit = true;
+    }
+  }
+
+  // Skid marks & particles when drifting or off-track or boosting
+  if (car.driftFactor > 0.35 && car.speed > 170) {
+    const rearOffset = 14;
+    const axleHalf = 8;
+    const rx = car.x - newFwdX * rearOffset;
+    const ry = car.y - newFwdY * rearOffset;
+    const prx = prevX - newFwdX * rearOffset;
+    const pry = prevY - newFwdY * rearOffset;
+    addSkid(state, prx + newRightX * axleHalf, pry + newRightY * axleHalf, rx + newRightX * axleHalf, ry + newRightY * axleHalf, 0.38);
+    addSkid(state, prx - newRightX * axleHalf, pry - newRightY * axleHalf, rx - newRightX * axleHalf, ry - newRightY * axleHalf, 0.38);
+  }
+  if (car.isBoosting && Math.random() < 0.7) {
+    emitRaceParticle(
+      state,
+      car.x - newFwdX * 18,
+      car.y - newFwdY * 18,
+      -newFwdX * 120 + (Math.random() - 0.5) * 50,
+      -newFwdY * 120 + (Math.random() - 0.5) * 50,
+      3.5,
+      0.22,
+      '#F59E0B'
+    );
+  } else if (car.offTrack && car.speed > 90 && Math.random() < 0.55) {
+    emitRaceParticle(
+      state,
+      car.x - newFwdX * 14,
+      car.y - newFwdY * 14,
+      (Math.random() - 0.5) * 60,
+      (Math.random() - 0.5) * 60,
+      3.2,
+      0.3,
+      '#A16207'
+    );
+  }
+
+  // Sequential checkpoints & lap detection
+  const curSeg = nearest.segIndex;
+  const nSegs = TRACK_POINTS.length;
+
+  if (state.nextCheckpoint < CHECKPOINT_SEGMENTS.length) {
+    const cpSeg = CHECKPOINT_SEGMENTS[state.nextCheckpoint];
+    if (Math.abs(curSeg - cpSeg) <= 6) {
+      state.nextCheckpoint += 1;
+      events.checkpointHit = true;
+    }
+  }
+
+  // Crossing start/finish line forward (from high segment index near end to low segment index >= 0)
+  const crossedFinish = state.lastSegIndex > nSegs - 14 && curSeg < 14;
+  if (crossedFinish && state.nextCheckpoint === CHECKPOINT_SEGMENTS.length) {
+    const lapTime = state.currentLapTime;
+    state.lapTimes.push(lapTime);
+    if (state.bestLapTime === null || lapTime < state.bestLapTime) {
+      state.bestLapTime = lapTime;
+    }
+    state.currentLapTime = 0;
+    state.nextCheckpoint = 0;
+    events.lapCompleted = true;
+
+    if (state.lap >= state.totalLaps) {
+      state.finished = true;
+      events.raceFinished = true;
+    } else {
+      state.lap += 1;
+    }
+  }
+
+  state.lastSegIndex = curSeg;
+  return events;
+}
+
+export function calculateRaceScore(totalTimeSeconds: number): number {
+  return Math.max(100, Math.round(120000 / Math.max(12, totalTimeSeconds)));
+}
+
+export function formatRaceTime(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  if (mins > 0) {
+    return `${mins}:${secs.toFixed(2).padStart(5, '0')}`;
+  }
+  return `${secs.toFixed(2)}s`;
+}

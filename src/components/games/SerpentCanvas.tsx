@@ -1,0 +1,590 @@
+import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from 'lucide-react';
+import {
+  createSerpentState,
+  queueSerpentDirection,
+  SERPENT_GRID_SIZE,
+  SerpentDir,
+  SerpentState,
+  stepSerpent,
+} from '../../games/serpent/engine';
+import { soundEngine } from '../../utils/audio';
+import { createContactShadowTexture, createStudioScene } from '../../utils/threeSetup';
+import { RunOutcome, ShellPhase } from '../GameShell';
+
+interface SerpentCanvasProps {
+  phase: ShellPhase;
+  runId: number;
+  touchControls: boolean;
+  onGameOver: (outcome: RunOutcome) => void;
+}
+
+const MAX_SEGMENTS = SERPENT_GRID_SIZE * SERPENT_GRID_SIZE;
+const MAX_SPARKS = 120;
+
+const _dummy = new THREE.Object3D();
+const _color = new THREE.Color();
+
+function dirToYaw(dir: SerpentDir): number {
+  switch (dir) {
+    case 'right':
+      return 0;
+    case 'down':
+      return -Math.PI * 0.5;
+    case 'left':
+      return Math.PI;
+    case 'up':
+      return Math.PI * 0.5;
+  }
+}
+
+export function SerpentCanvas({ phase, runId, touchControls: showTouch, onGameOver }: SerpentCanvasProps) {
+  const mountRef = useRef<HTMLDivElement>(null);
+  const stateRef = useRef<SerpentState>(createSerpentState(false));
+  const [wrapWalls, setWrapWalls] = useState(false);
+  const [started, setStarted] = useState(false);
+
+  const scoreRef = useRef<HTMLSpanElement>(null);
+  const lengthRef = useRef<HTMLSpanElement>(null);
+  const speedRef = useRef<HTMLSpanElement>(null);
+
+  const phaseRef = useRef<ShellPhase>(phase);
+  phaseRef.current = phase;
+
+  const onGameOverRef = useRef(onGameOver);
+  onGameOverRef.current = onGameOver;
+
+  const reportedRef = useRef(false);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    const fresh = createSerpentState(wrapWalls);
+    stateRef.current = fresh;
+    reportedRef.current = false;
+    setStarted(false);
+    if (scoreRef.current) scoreRef.current.textContent = '0';
+    if (lengthRef.current) lengthRef.current.textContent = '3';
+    if (speedRef.current) speedRef.current.textContent = '1.0x';
+  }, [runId]);
+
+  const handleDirectionInput = (dir: SerpentDir) => {
+    if (phaseRef.current !== 'playing') return;
+    const changed = queueSerpentDirection(stateRef.current, dir);
+    if (changed && !started) {
+      setStarted(true);
+    }
+  };
+
+  const toggleWallMode = () => {
+    setWrapWalls((prev) => {
+      const next = !prev;
+      stateRef.current.wrapWalls = next;
+      soundEngine.play('click');
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    const mount = mountRef.current;
+    if (!mount) return;
+
+    const studio = createStudioScene(mount, {
+      backgroundColor: 0x0b0f17,
+      fogColor: 0x0b0f17,
+      fogNear: 38,
+      fogFar: 92,
+      exposure: 1.15,
+    });
+    const { scene, renderer } = studio;
+    renderer.domElement.setAttribute('data-testid', 'serpent-canvas');
+
+    const camera = new THREE.PerspectiveCamera(42, 1, 0.5, 140);
+    camera.position.set(0, 25.0, 15.0);
+    camera.lookAt(0, -0.3, 0.5);
+
+    // Studio Lighting
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.9);
+    scene.add(hemi);
+
+    const keyLight = new THREE.DirectionalLight(0xfff7ed, 2.2);
+    keyLight.position.set(12, 24, 14);
+    if (!studio.isSoftwareGl) {
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.camera.left = -13;
+      keyLight.shadow.camera.right = 13;
+      keyLight.shadow.camera.top = 13;
+      keyLight.shadow.camera.bottom = -13;
+      keyLight.shadow.bias = -0.0005;
+    }
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x34d399, 0.75);
+    rimLight.position.set(-14, 10, -14);
+    scene.add(rimLight);
+
+    // Dark Arena Pedestal
+    const plinth = new THREE.Mesh(
+      new THREE.BoxGeometry(21.6, 1.4, 21.6),
+      new THREE.MeshStandardMaterial({ color: 0x111722, roughness: 0.72, metalness: 0.25 })
+    );
+    plinth.position.set(0, -0.82, 0);
+    plinth.receiveShadow = true;
+    scene.add(plinth);
+
+    // 400 Checkerboard Instanced Tiles
+    const tileGeo = new THREE.BoxGeometry(0.92, 0.14, 0.92);
+    const tileMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, metalness: 0.15 });
+    const tileMesh = new THREE.InstancedMesh(tileGeo, tileMat, MAX_SEGMENTS);
+    tileMesh.receiveShadow = true;
+    let tIdx = 0;
+    for (let y = 0; y < SERPENT_GRID_SIZE; y++) {
+      for (let x = 0; x < SERPENT_GRID_SIZE; x++) {
+        _dummy.position.set(x - 9.5, -0.07, y - 9.5);
+        _dummy.rotation.set(0, 0, 0);
+        _dummy.scale.setScalar(1);
+        _dummy.updateMatrix();
+        tileMesh.setMatrixAt(tIdx, _dummy.matrix);
+        _color.set((x + y) % 2 === 0 ? 0x131a27 : 0x182132);
+        tileMesh.setColorAt(tIdx, _color);
+        tIdx++;
+      }
+    }
+    tileMesh.instanceMatrix.needsUpdate = true;
+    if (tileMesh.instanceColor) tileMesh.instanceColor.needsUpdate = true;
+    scene.add(tileMesh);
+
+    // Perimeter Glow Rails
+    const railMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.55,
+      roughness: 0.25,
+      metalness: 0.6,
+    });
+    const railDefs: [number, number, number, number][] = [
+      [0, -10.35, 21.2, 0.36],
+      [0, 10.35, 21.2, 0.36],
+      [-10.35, 0, 0.36, 20.4],
+      [10.35, 0, 0.36, 20.4],
+    ];
+    for (const [rx, rz, rw, rd] of railDefs) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(rw, 0.32, rd), railMat);
+      rail.position.set(rx, 0.12, rz);
+      rail.castShadow = true;
+      scene.add(rail);
+    }
+
+    // Contact Shadow Texture
+    const shadowTex = createContactShadowTexture();
+    const shadowMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.65 });
+
+    // 3D Ruby Apple Group
+    const appleGroup = new THREE.Group();
+    const appleBody = new THREE.Mesh(
+      new THREE.SphereGeometry(0.4, 16, 14),
+      new THREE.MeshPhysicalMaterial({ color: 0xf43f5e, roughness: 0.18, clearcoat: 0.95, emissive: 0x4c0519, emissiveIntensity: 0.25 })
+    );
+    appleBody.scale.set(1, 0.88, 1);
+    appleBody.position.y = 0.44;
+    appleBody.castShadow = true;
+    const stem = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.04, 0.05, 0.24, 6),
+      new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 })
+    );
+    stem.position.set(0, 0.82, 0);
+    const leaf = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.06, 0.12),
+      new THREE.MeshStandardMaterial({ color: 0x34d399, roughness: 0.35 })
+    );
+    leaf.position.set(0.12, 0.86, 0);
+    leaf.rotation.z = 0.3;
+    const appleRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.42, 0.5, 24),
+      new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.45, side: THREE.DoubleSide })
+    );
+    appleRing.rotation.x = -Math.PI * 0.5;
+    appleRing.position.y = 0.03;
+    appleGroup.add(appleBody, stem, leaf, appleRing);
+    scene.add(appleGroup);
+
+    // 3D Golden Bonus Star Group
+    const bonusGroup = new THREE.Group();
+    const bonusCrystal = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.38, 0),
+      new THREE.MeshPhysicalMaterial({
+        color: 0xfbbf24,
+        emissive: 0xb45309,
+        emissiveIntensity: 0.55,
+        roughness: 0.16,
+        metalness: 0.65,
+        clearcoat: 0.9,
+      })
+    );
+    bonusCrystal.position.y = 0.52;
+    bonusCrystal.castShadow = true;
+    const bonusHalo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.48, 0.045, 8, 24),
+      new THREE.MeshBasicMaterial({ color: 0xfef3c7 })
+    );
+    bonusHalo.rotation.x = Math.PI * 0.5;
+    bonusHalo.position.y = 0.12;
+    bonusGroup.add(bonusCrystal, bonusHalo);
+    bonusGroup.visible = false;
+    scene.add(bonusGroup);
+
+    // Sculpted 3D Serpent Head Group
+    const headGroup = new THREE.Group();
+    const headMat = new THREE.MeshPhysicalMaterial({ color: 0x34d399, roughness: 0.25, clearcoat: 0.75 });
+    const headMain = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.54, 0.84), headMat);
+    headMain.position.y = 0.34;
+    headMain.castShadow = true;
+    const snout = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.36, 0.62), headMat);
+    snout.position.set(0.36, 0.26, 0);
+    snout.castShadow = true;
+    const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    const pupilMat = new THREE.MeshBasicMaterial({ color: 0x090d14 });
+    const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), eyeWhiteMat);
+    eyeL.position.set(0.24, 0.54, -0.24);
+    const eyeR = eyeL.clone();
+    eyeR.position.z = 0.24;
+    const pupilL = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), pupilMat);
+    pupilL.position.set(0.32, 0.56, -0.25);
+    const pupilR = pupilL.clone();
+    pupilR.position.z = 0.25;
+    const tongue = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.04, 0.1),
+      new THREE.MeshBasicMaterial({ color: 0xf43f5e })
+    );
+    tongue.position.set(0.62, 0.22, 0);
+    headGroup.add(headMain, snout, eyeL, eyeR, pupilL, pupilR, tongue);
+    scene.add(headGroup);
+
+    const headShadow = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), shadowMat);
+    headShadow.rotation.x = -Math.PI * 0.5;
+    headShadow.position.y = 0.02;
+    scene.add(headShadow);
+
+    // Instanced Serpent Body Segments + Dorsal Ridges
+    const segGeo = new THREE.SphereGeometry(0.41, 14, 12);
+    const segMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, clearcoat: 0.6 });
+    const bodyMesh = new THREE.InstancedMesh(segGeo, segMat, MAX_SEGMENTS);
+    bodyMesh.castShadow = true;
+    bodyMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    bodyMesh.count = 0;
+    scene.add(bodyMesh);
+
+    // Instanced Spark Particles
+    const sparkGeo = new THREE.OctahedronGeometry(0.14, 0);
+    const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const sparkMesh = new THREE.InstancedMesh(sparkGeo, sparkMat, MAX_SPARKS);
+    sparkMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    sparkMesh.count = 0;
+    scene.add(sparkMesh);
+
+    const updateSize = () => {
+      studio.resize(mount.clientWidth, mount.clientHeight, camera);
+    };
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(mount);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (phaseRef.current !== 'playing') return;
+      const k = e.key.toLowerCase();
+      let dir: SerpentDir | null = null;
+      if (k === 'arrowup' || k === 'w') dir = 'up';
+      else if (k === 'arrowdown' || k === 's') dir = 'down';
+      else if (k === 'arrowleft' || k === 'a') dir = 'left';
+      else if (k === 'arrowright' || k === 'd') dir = 'right';
+
+      if (dir) {
+        e.preventDefault();
+        if (queueSerpentDirection(stateRef.current, dir)) {
+          setStarted(true);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+
+    let smoothHeadYaw = 0;
+
+    const stopLoop = studio.startLoop((dt, elapsed) => {
+      const s = stateRef.current;
+
+      if (phaseRef.current === 'playing' && !s.gameOver) {
+        const ev = stepSerpent(s, dt);
+        if (ev.ateApple) soundEngine.play('pickup');
+        if (ev.ateBonus) soundEngine.play('lap');
+        if (ev.died) soundEngine.play('hurt');
+
+        if (s.gameOver && !reportedRef.current) {
+          reportedRef.current = true;
+          setTimeout(() => {
+            onGameOverRef.current({
+              score: s.score,
+              won: s.applesEaten >= 15,
+              summaryLabel: `${s.applesEaten} Apples · Final Length ${s.snake.length}`,
+              metrics: [
+                { label: 'Score', value: s.score.toLocaleString() },
+                { label: 'Length', value: String(s.snake.length) },
+                { label: 'Apples', value: String(s.applesEaten) },
+              ],
+            });
+          }, 420);
+        }
+      }
+
+      if (scoreRef.current) scoreRef.current.textContent = s.score.toLocaleString();
+      if (lengthRef.current) lengthRef.current.textContent = String(s.snake.length);
+      if (speedRef.current) {
+        const mult = (0.145 / s.stepInterval).toFixed(1);
+        speedRef.current.textContent = `${mult}x`;
+      }
+
+      // Rail glow reflects wrapWalls setting
+      railMat.color.setHex(s.wrapWalls ? 0x10b981 : 0xf59e0b);
+      railMat.emissive.setHex(s.wrapWalls ? 0x059669 : 0xb45309);
+
+      // Ruby apple pulse
+      const pulse = 1 + Math.sin(elapsed * 5.2) * 0.08;
+      appleGroup.position.set(s.food.x - 9.5, 0, s.food.y - 9.5);
+      appleBody.scale.set(pulse, 0.88 * pulse, pulse);
+      appleGroup.rotation.y = elapsed * 1.1;
+      appleRing.scale.setScalar(0.95 + Math.sin(elapsed * 5.2) * 0.12);
+
+      // Bonus crystal
+      if (s.bonusFood) {
+        bonusGroup.visible = true;
+        bonusGroup.position.set(s.bonusFood.x - 9.5, 0, s.bonusFood.y - 9.5);
+        bonusCrystal.rotation.y = elapsed * 3.2;
+        bonusCrystal.position.y = 0.52 + Math.sin(elapsed * 4.5) * 0.1;
+        const ratio = Math.max(0.15, s.bonusFood.timer / s.bonusFood.maxTimer);
+        bonusHalo.scale.setScalar(ratio);
+      } else {
+        bonusGroup.visible = false;
+      }
+
+      // Serpent interpolation
+      const t = s.started && !s.gameOver ? Math.min(1, s.stepTimer / s.stepInterval) : 1;
+      const targetYaw = dirToYaw(s.dir);
+      let yawDiff = targetYaw - smoothHeadYaw;
+      while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+      while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+      smoothHeadYaw += yawDiff * Math.min(1, dt * 20);
+
+      let bCount = 0;
+      for (let i = 0; i < s.snake.length; i++) {
+        const cur = s.snake[i];
+        const prev = s.prevSnake[Math.min(i, s.prevSnake.length - 1)] ?? cur;
+        const wrapJump = Math.abs(cur.x - prev.x) > 1 || Math.abs(cur.y - prev.y) > 1;
+        const ix = wrapJump ? cur.x : prev.x + (cur.x - prev.x) * t;
+        const iy = wrapJump ? cur.y : prev.y + (cur.y - prev.y) * t;
+
+        const wx = ix - 9.5;
+        const wz = iy - 9.5;
+
+        if (i === 0) {
+          headGroup.position.set(wx, 0, wz);
+          headGroup.rotation.y = smoothHeadYaw;
+          tongue.scale.x = 0.65 + Math.max(0, Math.sin(elapsed * 9)) * 0.7;
+          headShadow.position.set(wx, 0.02, wz);
+        } else if (bCount < MAX_SEGMENTS) {
+          const taper = Math.max(0.68, 1 - (i / Math.max(8, s.snake.length)) * 0.25);
+          _dummy.position.set(wx, 0.34 * taper, wz);
+          _dummy.rotation.set(0, 0, 0);
+          _dummy.scale.set(taper, taper * 0.85, taper);
+          _dummy.updateMatrix();
+          bodyMesh.setMatrixAt(bCount, _dummy.matrix);
+          _color.setHex(i % 3 === 0 ? 0xfbbf24 : i % 2 === 0 ? 0x10b981 : 0x059669);
+          bodyMesh.setColorAt(bCount, _color);
+          bCount++;
+        }
+      }
+      bodyMesh.count = bCount;
+      bodyMesh.instanceMatrix.needsUpdate = true;
+      if (bodyMesh.instanceColor) bodyMesh.instanceColor.needsUpdate = true;
+
+      // Particles
+      let pCount = 0;
+      for (let i = 0; i < s.particles.length && pCount < MAX_SPARKS; i++) {
+        const p = s.particles[i];
+        if (!p.active) continue;
+        const life = Math.max(0, p.life / p.maxLife);
+        _dummy.position.set(p.x - 10, 0.45 + (1 - life) * 0.9, p.y - 10);
+        _dummy.rotation.set(elapsed * 5 + i, elapsed * 3, 0);
+        _dummy.scale.setScalar(Math.max(0.08, p.size * 0.055 * life));
+        _dummy.updateMatrix();
+        sparkMesh.setMatrixAt(pCount, _dummy.matrix);
+        _color.set(p.color);
+        sparkMesh.setColorAt(pCount, _color);
+        pCount++;
+      }
+      sparkMesh.count = pCount;
+      sparkMesh.instanceMatrix.needsUpdate = true;
+      if (sparkMesh.instanceColor) sparkMesh.instanceColor.needsUpdate = true;
+
+      // Trauma shake
+      const shake = s.trauma > 0 ? s.trauma * s.trauma * 0.38 : 0;
+      camera.position.set((Math.random() - 0.5) * shake, 25.0 + (Math.random() - 0.5) * shake, 15.0);
+      camera.lookAt(0, -0.3, 0.5);
+
+      renderer.render(scene, camera);
+    });
+
+    return () => {
+      stopLoop();
+      ro.disconnect();
+      window.removeEventListener('keydown', onKeyDown);
+      shadowTex.dispose();
+      studio.dispose();
+    };
+  }, []);
+
+  return (
+    <div className="w-full h-full bg-[#0B0F17] flex flex-col items-center justify-center pt-16 pb-3 px-3 sm:p-5 overflow-hidden touch-none select-none">
+      {/* Telemetry Dock */}
+      <div className="w-full max-w-[540px] mb-2.5 sm:mb-3 bg-[#151A23] border border-white/15 rounded-xl px-3.5 py-2 sm:px-4 sm:py-2.5 flex items-center justify-between gap-2.5">
+        <div className="flex items-center gap-4 sm:gap-5">
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-slate-400">Score</div>
+            <span ref={scoreRef} data-testid="serpent-score" className="font-mono text-base sm:text-xl font-bold text-emerald-400 tabular-nums">
+              0
+            </span>
+          </div>
+          <div className="h-6 w-px bg-white/10" />
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-slate-400">Length</div>
+            <span ref={lengthRef} data-testid="serpent-length" className="font-mono text-base sm:text-lg font-bold text-white tabular-nums">
+              3
+            </span>
+          </div>
+          <div className="h-6 w-px bg-white/10 hidden sm:block" />
+          <div className="hidden sm:block">
+            <div className="text-[10px] uppercase tracking-wider text-slate-400">Speed</div>
+            <span ref={speedRef} className="font-mono text-sm font-semibold text-amber-400 tabular-nums">
+              1.0x
+            </span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.currentTarget.blur();
+            toggleWallMode();
+          }}
+          className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer touch-manipulation ${
+            wrapWalls
+              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+              : 'bg-[#0E1219] border-white/15 text-slate-200 hover:border-white/30'
+          }`}
+        >
+          Walls: {wrapWalls ? 'Wrap' : 'Solid'}
+        </button>
+      </div>
+
+      {/* 3D Arena Stage */}
+      <div
+        className={`relative w-full ${
+          showTouch && phase === 'playing' ? 'max-w-[min(92vw,440px)] sm:max-w-[520px]' : 'max-w-[min(94vw,540px)]'
+        } aspect-square rounded-2xl overflow-hidden border-2 ${
+          wrapWalls ? 'border-emerald-500/50' : 'border-white/15'
+        } shadow-2xl bg-[#0B0F17]`}
+      >
+        <div
+          ref={mountRef}
+          onPointerDown={(e) => {
+            if (phaseRef.current !== 'playing') return;
+            swipeStartRef.current = { x: e.clientX, y: e.clientY };
+          }}
+          onPointerMove={(e) => {
+            if (!swipeStartRef.current || phaseRef.current !== 'playing') return;
+            const dx = e.clientX - swipeStartRef.current.x;
+            const dy = e.clientY - swipeStartRef.current.y;
+            if (Math.hypot(dx, dy) < 24) return;
+            swipeStartRef.current = { x: e.clientX, y: e.clientY };
+            if (Math.abs(dx) > Math.abs(dy)) {
+              handleDirectionInput(dx > 0 ? 'right' : 'left');
+            } else {
+              handleDirectionInput(dy > 0 ? 'down' : 'up');
+            }
+          }}
+          onPointerUp={() => {
+            swipeStartRef.current = null;
+          }}
+          onPointerCancel={() => {
+            swipeStartRef.current = null;
+          }}
+          className="w-full h-full touch-none"
+        />
+
+        {!started && phase === 'playing' && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
+            <span className="px-3 py-1 rounded-lg bg-[#0A0D13]/90 border border-white/15 text-xs font-medium text-slate-200">
+              Press Arrow / WASD or Swipe to Move
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Touch D-Pad for mobile/tablet */}
+      {showTouch && phase === 'playing' && (
+        <div
+          data-testid="serpent-touch-controls"
+          className="mt-3 grid grid-cols-3 gap-1.5 w-[186px] shrink-0"
+        >
+          <div />
+          <button
+            type="button"
+            aria-label="Move Up"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              handleDirectionInput('up');
+            }}
+            className="h-12 rounded-xl bg-[#18202E] active:bg-emerald-500 active:text-[#0A0D13] border border-white/20 text-white flex items-center justify-center touch-none shadow-md"
+          >
+            <ArrowUp className="w-5 h-5" aria-hidden="true" />
+          </button>
+          <div />
+
+          <button
+            type="button"
+            aria-label="Move Left"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              handleDirectionInput('left');
+            }}
+            className="h-12 rounded-xl bg-[#18202E] active:bg-emerald-500 active:text-[#0A0D13] border border-white/20 text-white flex items-center justify-center touch-none shadow-md"
+          >
+            <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label="Move Down"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              handleDirectionInput('down');
+            }}
+            className="h-12 rounded-xl bg-[#18202E] active:bg-emerald-500 active:text-[#0A0D13] border border-white/20 text-white flex items-center justify-center touch-none shadow-md"
+          >
+            <ArrowDown className="w-5 h-5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label="Move Right"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              handleDirectionInput('right');
+            }}
+            className="h-12 rounded-xl bg-[#18202E] active:bg-emerald-500 active:text-[#0A0D13] border border-white/20 text-white flex items-center justify-center touch-none shadow-md"
+          >
+            <ArrowRight className="w-5 h-5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
