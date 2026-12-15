@@ -18,6 +18,7 @@ export interface CalculatorState {
   tape: TapeEntry[];
   nextTapeId: number;
   unlockCodeTriggered: boolean;
+  unlockTriggerCount: number;
 }
 
 export function createCalculatorState(): CalculatorState {
@@ -32,6 +33,7 @@ export function createCalculatorState(): CalculatorState {
     tape: [],
     nextTapeId: 1,
     unlockCodeTriggered: false,
+    unlockTriggerCount: 0,
   };
 }
 
@@ -61,7 +63,7 @@ function computeBinary(a: number, b: number, op: BinaryOperator): number | null 
 
 export function inputDigit(state: CalculatorState, digit: string): CalculatorState {
   if (state.hasError) {
-    return { ...createCalculatorState(), memory: state.memory, tape: state.tape, nextTapeId: state.nextTapeId, display: digit, overwriteDisplay: false };
+    return { ...createCalculatorState(), memory: state.memory, tape: state.tape, nextTapeId: state.nextTapeId, unlockTriggerCount: state.unlockTriggerCount, display: digit, overwriteDisplay: false };
   }
   if (state.overwriteDisplay || state.display === '0') {
     return {
@@ -83,7 +85,7 @@ export function inputDigit(state: CalculatorState, digit: string): CalculatorSta
 
 export function inputDecimal(state: CalculatorState): CalculatorState {
   if (state.hasError) {
-    return { ...createCalculatorState(), memory: state.memory, tape: state.tape, nextTapeId: state.nextTapeId, display: '0.', overwriteDisplay: false };
+    return { ...createCalculatorState(), memory: state.memory, tape: state.tape, nextTapeId: state.nextTapeId, unlockTriggerCount: state.unlockTriggerCount, display: '0.', overwriteDisplay: false };
   }
   if (state.overwriteDisplay) {
     return { ...state, display: '0.', overwriteDisplay: false, unlockCodeTriggered: false };
@@ -108,6 +110,7 @@ export function inputClearAll(state: CalculatorState): CalculatorState {
     memory: state.memory,
     tape: state.tape,
     nextTapeId: state.nextTapeId,
+    unlockTriggerCount: state.unlockTriggerCount,
   };
 }
 
@@ -162,7 +165,7 @@ export function inputOperator(state: CalculatorState, op: BinaryOperator): Calcu
 export function inputEquals(state: CalculatorState): CalculatorState {
   if (state.hasError) return state;
 
-  // Secret calculator unlock code: typing 2048 and pressing '=' opens the hidden games panel
+  // Secret calculator unlock code: typing 2048 and pressing '=' opens the full-screen Game Hub
   if (state.pendingOp === null && state.display === '2048') {
     const entry: TapeEntry = {
       id: state.nextTapeId,
@@ -176,6 +179,7 @@ export function inputEquals(state: CalculatorState): CalculatorState {
       tape: [entry, ...state.tape].slice(0, 30),
       nextTapeId: state.nextTapeId + 1,
       unlockCodeTriggered: true,
+      unlockTriggerCount: state.unlockTriggerCount + 1,
     };
   }
 

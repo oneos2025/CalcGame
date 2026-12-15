@@ -84,3 +84,16 @@ test('completing all checkpoints and crossing finish line advances laps and fini
   assert.equal(state.lapTimes.length, 3);
   assert.ok(state.bestLapTime !== null && state.bestLapTime > 0);
 });
+
+test('rival racers advance along circuit once race starts and standing remains valid', () => {
+  const state = createApexCircuitState();
+  assert.equal(state.rivals.length, 5);
+  assert.equal(state.position, 6);
+  const startRivalDist = state.rivals[0].dist;
+
+  for (let i = 0; i < 90; i++) {
+    stepApexCircuit(state, 1 / 60, { ...idleInput, throttle: true });
+  }
+  assert.notEqual(state.rivals[0].dist, startRivalDist);
+  assert.ok(state.position >= 1 && state.position <= 6);
+});

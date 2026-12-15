@@ -1,9 +1,24 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Gamepad2, Pause, Play, RotateCcw, Trophy, Volume2, VolumeX } from 'lucide-react';
+import { User } from 'firebase/auth';
+import {
+  ArrowLeft,
+  CloudCheck,
+  Gamepad2,
+  LayoutGrid,
+  LogIn,
+  Pause,
+  Play,
+  RotateCcw,
+  Trophy,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { GameMeta } from '../data/gamesCatalog';
 import { soundEngine } from '../utils/audio';
+import { sanitizePlayerName } from '../utils/cloudSync';
 import { useTouchControlsState } from '../utils/useTouchControls';
 import { GameSvgEmblem } from './GameSvgEmblem';
+import { LeaderboardModal } from './LeaderboardModal';
 
 export type ShellPhase = 'title' | 'playing' | 'paused' | 'gameover';
 
@@ -20,8 +35,14 @@ interface GameShellProps {
   bestScore: number;
   bestLabel?: string;
   initialAutostart?: boolean;
+  user: User | null;
+  authBusy: boolean;
+  authModalOpen?: boolean;
+  onSignIn: () => Promise<void>;
+  onSignOut: () => Promise<void>;
   onRecordScore: (score: number, won: boolean, timeMs?: number) => { isNewBest: boolean; bestScore: number };
   onExit: () => void;
+  onOpenHub?: () => void;
   renderGame: (helpers: {
     phase: ShellPhase;
     runId: number;
@@ -35,8 +56,14 @@ export function GameShell({
   bestScore,
   bestLabel,
   initialAutostart = false,
+  user,
+  authBusy,
+  authModalOpen = false,
+  onSignIn,
+  onSignOut,
   onRecordScore,
   onExit,
+  onOpenHub,
   renderGame,
 }: GameShellProps) {
   const [phase, setPhase] = useState<ShellPhase>(initialAutostart ? 'playing' : 'title');
@@ -45,11 +72,21 @@ export function GameShell({
   const [touchControls, toggleTouchControls] = useTouchControlsState();
   const [outcome, setOutcome] = useState<(RunOutcome & { isNewBest: boolean; best: number }) | null>(null);
   const [titleImgError, setTitleImgError] = useState(false);
+  const [leaderboardOpen, setLeaderboardOpen] = useState(false);
+
   const supportsVirtualPad =
-    game.id === 'apex-circuit' || game.id === 'iron-orbit' || game.id === 'cinder-leap' || game.id === 'serpent';
+    game.id === 'apex-circuit' ||
+    game.id === 'iron-orbit' ||
+    game.id === 'cinder-leap' ||
+    game.id === 'serpent' ||
+    game.id === 'pulse-dash';
 
   const phaseRef = useRef<ShellPhase>(phase);
   phaseRef.current = phase;
+  const leaderboardOpenRef = useRef(leaderboardOpen);
+  leaderboardOpenRef.current = leaderboardOpen;
+  const authModalOpenRef = useRef(authModalOpen);
+  authModalOpenRef.current = authModalOpen;
 
   useEffect(() => {
     document.body.dataset.state = phase;
@@ -111,6 +148,15 @@ export function GameShell({
     const isTypingGamePlaying = () => game.id === 'word-vault' && phaseRef.current === 'playing';
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (authModalOpenRef.current) return;
+      if (leaderboardOpenRef.current) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setLeaderboardOpen(false);
+        }
+        return;
+      }
+
       const key = e.key.toLowerCase();
 
       if (phaseRef.current === 'title' && (e.key === 'Enter' || e.key === ' ')) {
@@ -172,6 +218,20 @@ export function GameShell({
             >
               <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Calculator</span>
+            </button>
+
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Leaderboard"
+              title="Leaderboard"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setLeaderboardOpen(true);
+              }}
+              className="w-10 h-10 bg-[#151A23]/95 hover:bg-[#1E2532] border border-white/15 rounded-lg text-amber-400 inline-flex items-center justify-center cursor-pointer"
+            >
+              <Trophy className="w-4 h-4" aria-hidden="true" />
             </button>
 
             {supportsVirtualPad && (
@@ -256,18 +316,63 @@ export function GameShell({
             <div className="absolute inset-0 bg-gradient-to-t from-[#0A0D13] via-transparent to-[#0A0D13]/70" />
           </div>
 
-          <div className="relative z-10 px-6 sm:px-12 pt-6 flex items-center justify-between">
-            <button
-              type="button"
-              onClick={onExit}
-              className="px-3.5 py-2 min-h-[40px] bg-[#151A23]/95 hover:bg-[#1E2532] border border-white/15 rounded-lg text-xs font-medium text-slate-200 inline-flex items-center gap-2 cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-              <span>Back to Calculator</span>
-            </button>
-            <span className="font-mono text-xs text-slate-300 tabular-nums">
-              {bestLabel ?? `Best ${bestScore.toLocaleString()}`}
-            </span>
+          <div className="relative z-10 px-6 sm:px-12 pt-6 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onExit}
+                className="px-3.5 py-2 min-h-[40px] bg-[#151A23]/95 hover:bg-[#1E2532] border border-white/15 rounded-lg text-xs font-medium text-slate-200 inline-flex items-center gap-2 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                <span>Back to Calculator</span>
+              </button>
+              {onOpenHub && (
+                <button
+                  type="button"
+                  onClick={onOpenHub}
+                  className="px-3.5 py-2 min-h-[40px] bg-[#151A23]/95 hover:bg-[#1E2532] border border-white/15 rounded-lg text-xs font-medium text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <LayoutGrid className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                  <span>Game Hub</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="font-mono text-xs text-slate-300 tabular-nums mr-1">
+                {bestLabel ?? `Best ${bestScore.toLocaleString()}`}
+              </span>
+
+              <button
+                type="button"
+                onClick={() => setLeaderboardOpen(true)}
+                className="px-3 py-2 min-h-[40px] bg-[#151A23]/95 hover:bg-[#1E2532] border border-white/15 rounded-lg text-xs font-medium text-amber-300 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Leaderboard</span>
+              </button>
+
+              {user ? (
+                <button
+                  type="button"
+                  onClick={() => setLeaderboardOpen(true)}
+                  className="px-3 py-2 min-h-[40px] bg-[#151A23]/95 hover:bg-[#1E2532] border border-emerald-400/30 rounded-lg text-xs font-medium text-emerald-300 inline-flex items-center gap-1.5 cursor-pointer max-w-[180px]"
+                >
+                  <CloudCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{sanitizePlayerName(user)}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => void onSignIn()}
+                  className="px-3.5 py-2 min-h-[40px] bg-[#151A23]/95 hover:bg-[#1E2532] border border-amber-400/40 rounded-lg text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <LogIn className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                  <span>{authBusy ? 'Signing in...' : 'Sign in to Save'}</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="relative z-10 px-6 sm:px-12 max-w-2xl my-auto">
@@ -332,6 +437,24 @@ export function GameShell({
               </button>
               <button
                 type="button"
+                onClick={() => setLeaderboardOpen(true)}
+                className="w-full py-3 px-4 min-h-[44px] bg-[#1E2532] hover:bg-[#273041] text-amber-300 text-sm font-semibold rounded-lg transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Trophy className="w-4 h-4" aria-hidden="true" />
+                <span>Leaderboard &amp; Account</span>
+              </button>
+              {onOpenHub && (
+                <button
+                  type="button"
+                  onClick={onOpenHub}
+                  className="w-full py-3 px-4 min-h-[44px] bg-[#1E2532] hover:bg-[#273041] text-white text-sm font-semibold rounded-lg transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <LayoutGrid className="w-4 h-4 text-amber-400" aria-hidden="true" />
+                  <span>Game Hub</span>
+                </button>
+              )}
+              <button
+                type="button"
                 onClick={onExit}
                 className="w-full py-3 px-4 min-h-[44px] border border-white/15 hover:border-white/30 text-slate-300 hover:text-white text-sm font-medium rounded-lg transition-colors cursor-pointer"
               >
@@ -363,9 +486,9 @@ export function GameShell({
             <h2 id="outcome-modal-title" className="font-display text-3xl font-bold text-white mb-1">
               {outcome.won ? 'Victory' : 'Run Complete'}
             </h2>
-            <p className="text-sm text-slate-400 mb-6">{outcome.summaryLabel}</p>
+            <p className="text-sm text-slate-400 mb-5">{outcome.summaryLabel}</p>
 
-            <div className="grid grid-cols-3 gap-3 mb-6">
+            <div className="grid grid-cols-3 gap-3 mb-5">
               {outcome.metrics.slice(0, 3).map((m) => (
                 <div key={m.label} className="bg-[#0E1219] border border-white/10 rounded-lg p-3">
                   <div className="text-[11px] text-slate-400 mb-1">{m.label}</div>
@@ -375,6 +498,37 @@ export function GameShell({
                 </div>
               ))}
             </div>
+
+            {user ? (
+              <div className="mb-5 px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-400/25 flex items-center justify-between text-xs text-emerald-300">
+                <span className="inline-flex items-center gap-1.5">
+                  <CloudCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Synced to {sanitizePlayerName(user)}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setLeaderboardOpen(true)}
+                  className="font-semibold text-amber-300 hover:text-amber-200 underline underline-offset-2 cursor-pointer"
+                >
+                  Rankings
+                </button>
+              </div>
+            ) : (
+              <div className="mb-5 px-3 py-2.5 rounded-lg bg-[#0E1219] border border-amber-400/30 flex items-center justify-between gap-3">
+                <span className="text-xs text-slate-300">
+                  Sign in to save progress &amp; post to leaderboard
+                </span>
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => void onSignIn()}
+                  className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-[#0A0D13] text-xs font-bold rounded-md inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <LogIn className="w-3 h-3" aria-hidden="true" />
+                  <span>{authBusy ? '...' : 'Sign in'}</span>
+                </button>
+              </div>
+            )}
 
             <div className="flex flex-col sm:flex-row gap-3">
               <button
@@ -387,6 +541,14 @@ export function GameShell({
               </button>
               <button
                 type="button"
+                onClick={() => setLeaderboardOpen(true)}
+                className="py-3 px-4 min-h-[44px] bg-[#1E2532] hover:bg-[#273041] text-amber-300 text-sm font-semibold rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Trophy className="w-4 h-4" aria-hidden="true" />
+                <span>Ranks</span>
+              </button>
+              <button
+                type="button"
                 onClick={onExit}
                 className="flex-1 py-3 px-4 min-h-[44px] border border-white/15 hover:border-white/30 text-slate-200 hover:text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
               >
@@ -396,6 +558,16 @@ export function GameShell({
           </div>
         </div>
       )}
+
+      <LeaderboardModal
+        open={leaderboardOpen}
+        onClose={() => setLeaderboardOpen(false)}
+        user={user}
+        initialGameId={game.id}
+        onSignIn={onSignIn}
+        onSignOut={onSignOut}
+        authBusy={authBusy}
+      />
     </div>
   );
 }

@@ -127,5 +127,25 @@ export function GameSvgEmblem({ gameId, className = 'w-14 h-14' }: GameSvgEmblem
           <rect x="39" y="34" width="10" height="12" rx="2" fill="#10B981" />
         </svg>
       );
+    case 'pulse-dash':
+      return (
+        <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+          <rect x="8" y="48" width="48" height="6" rx="2" fill="#06B6D4" />
+          <path d="M40 48L46 33L52 48H40Z" fill="#EC4899" stroke="#0E1117" strokeWidth="2" />
+          <rect x="14" y="16" width="22" height="22" rx="4" fill="#0E1729" stroke="#06B6D4" strokeWidth="3" />
+          <rect x="19" y="22" width="4" height="4" fill="#F8FAFC" />
+          <rect x="27" y="22" width="4" height="4" fill="#F8FAFC" />
+          <rect x="19" y="30" width="12" height="3" fill="#06B6D4" />
+        </svg>
+      );
+    case 'grand-chess':
+      return (
+        <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+          <rect x="10" y="10" width="44" height="44" rx="6" fill="#3B2416" stroke="#D4A438" strokeWidth="2.5" />
+          <path d="M32 15V22M28.5 18.5H35.5" stroke="#F4ECDD" strokeWidth="3" strokeLinecap="round" />
+          <path d="M25 25H39L36 42H28L25 25Z" fill="#F4ECDD" />
+          <rect x="22" y="42" width="20" height="5" rx="2" fill="#D4A438" />
+        </svg>
+      );
   }
 }

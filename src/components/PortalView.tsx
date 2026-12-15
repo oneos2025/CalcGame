@@ -35,6 +35,8 @@ const PLATE_CAPTION: Record<GameId, string> = {
   'prism-pop': 'Plate VI — Hexagonal prismatic lattice with reflective trajectory geometry.',
   serpent: 'Plate VII — Discrete 20x20 grid traversal with wrap-topology toggle.',
   'word-vault': 'Plate VIII — Five-letter lexical deduction matrix.',
+  'pulse-dash': 'Plate IX — Synchronous velocity traversal across polyhedral hazard courses.',
+  'grand-chess': 'Plate X — Staunton timber and brass tournament board with networked state.',
 };
 
 function ResilientPlate({

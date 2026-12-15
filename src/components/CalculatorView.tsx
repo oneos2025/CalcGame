@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Delete, Play, RotateCcw, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { User } from 'firebase/auth';
+import { CloudCheck, Delete, LayoutGrid, LogIn, LogOut, Play, RotateCcw, Trash2, Trophy } from 'lucide-react';
 import { GAMES_CATALOG } from '../data/gamesCatalog';
 import {
   BinaryOperator,
@@ -16,31 +17,54 @@ import {
   inputUnary,
   memoryOp,
 } from '../utils/calculator';
+import { sanitizePlayerName } from '../utils/cloudSync';
 import { ArcadeRecords, GameId } from '../utils/scores';
+import { LeaderboardContent } from './LeaderboardModal';
 
 interface CalculatorViewProps {
   records: ArcadeRecords;
+  user: User | null;
+  authBusy: boolean;
+  authModalOpen?: boolean;
+  onSignIn: () => Promise<void>;
+  onSignOut: () => Promise<void>;
   onLaunchGame: (gameId: GameId, autostart?: boolean) => void;
+  onOpenGameHub: () => void;
   onResetRecords: () => void;
 }
 
 type CalcMode = 'standard' | 'scientific';
 type SidePanelTab = 'tape' | 'modules';
+type ModulesSubTab = 'games' | 'leaderboard';
 
-export function CalculatorView({ records, onLaunchGame, onResetRecords }: CalculatorViewProps) {
+export function CalculatorView({
+  records,
+  user,
+  authBusy,
+  authModalOpen = false,
+  onSignIn,
+  onSignOut,
+  onLaunchGame,
+  onOpenGameHub,
+  onResetRecords,
+}: CalculatorViewProps) {
   const [calc, setCalc] = useState<CalculatorState>(() => createCalculatorState());
   const [mode, setMode] = useState<CalcMode>('standard');
   const [sideTab, setSideTab] = useState<SidePanelTab>('tape');
+  const [modulesView, setModulesView] = useState<ModulesSubTab>('games');
+  const [leaderboardGameId, setLeaderboardGameId] = useState<GameId>('pulse-dash');
   const [confirmReset, setConfirmReset] = useState(false);
+  const lastHandledUnlockRef = useRef(0);
+
+  useEffect(() => {
+    if (calc.unlockTriggerCount > lastHandledUnlockRef.current) {
+      lastHandledUnlockRef.current = calc.unlockTriggerCount;
+      onOpenGameHub();
+    }
+  }, [calc.unlockTriggerCount, onOpenGameHub]);
 
   const applyCalc = useCallback((updater: (prev: CalculatorState) => CalculatorState) => {
-    setCalc((prev) => {
-      const next = updater(prev);
-      if (next.unlockCodeTriggered && !prev.unlockCodeTriggered) {
-        setSideTab('modules');
-      }
-      return next;
-    });
+    setCalc((prev) => updater(prev));
   }, []);
 
   const handleDigit = useCallback((d: string) => applyCalc((s) => inputDigit(s, d)), [applyCalc]);
@@ -50,6 +74,7 @@ export function CalculatorView({ records, onLaunchGame, onResetRecords }: Calcul
   // Full keyboard support for calculator operations
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (authModalOpen) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
@@ -88,7 +113,7 @@ export function CalculatorView({ records, onLaunchGame, onResetRecords }: Calcul
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [applyCalc, handleDigit, handleEquals, handleOp]);
+  }, [applyCalc, authModalOpen, handleDigit, handleEquals, handleOp]);
 
   const clearTapeOnly = () => {
     setCalc((prev) => ({ ...prev, tape: [], nextTapeId: 1 }));
@@ -464,7 +489,7 @@ export function CalculatorView({ records, onLaunchGame, onResetRecords }: Calcul
                   <span>Keyboard: 0–9, + - * /, Enter, Esc</span>
                   <button
                     type="button"
-                    onClick={() => setSideTab('modules')}
+                    onClick={onOpenGameHub}
                     className="text-slate-500 hover:text-slate-800 underline underline-offset-2 cursor-pointer"
                   >
                     2048 =
@@ -472,43 +497,133 @@ export function CalculatorView({ records, onLaunchGame, onResetRecords }: Calcul
                 </div>
               </div>
             ) : (
-              <div className="flex-1 flex flex-col">
-                <p className="text-xs text-slate-500 mb-3">
-                  Embedded interactive applications. Select any title to open in full-screen mode.
-                </p>
-                <div className="divide-y divide-[#ECEFF4] flex-1 overflow-y-auto max-h-[380px] pr-1">
-                  {GAMES_CATALOG.map((game) => {
-                    const stat = records[game.id];
-                    const statLabel =
-                      game.id === 'apex-circuit'
-                        ? stat.bestTimeMs
-                          ? `Best ${(stat.bestTimeMs / 1000).toFixed(2)}s`
-                          : 'No Time'
-                        : `Best ${stat.bestScore.toLocaleString()}`;
-                    return (
-                      <div key={game.id} className="py-3.5 flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 text-[11px] text-slate-500 mb-0.5">
-                            <span>{game.category}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono tabular-nums">{statLabel}</span>
-                          </div>
-                          <h3 className="text-sm font-semibold text-slate-900 truncate">{game.title}</h3>
-                          <p className="text-xs text-slate-500 truncate">{game.tagline}</p>
-                        </div>
+              <div className="flex-1 flex flex-col gap-3">
+                <button
+                  type="button"
+                  onClick={onOpenGameHub}
+                  className="w-full py-2 px-3 bg-[#1D222B] hover:bg-orange-600 text-white text-xs font-semibold rounded-lg transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Open Full Game Hub</span>
+                </button>
 
-                        <button
-                          type="button"
-                          onClick={() => onLaunchGame(game.id, false)}
-                          className="px-3.5 py-2 min-h-[38px] bg-[#1D222B] hover:bg-orange-600 text-white text-xs font-semibold rounded-lg transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          <Play className="w-3 h-3 fill-current" aria-hidden="true" />
-                          <span>Play</span>
-                        </button>
-                      </div>
-                    );
-                  })}
+                {/* Modules Sub-Navigation & Account Sync */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1 p-1 bg-[#F1F3F6] border border-[#DFE3EB] rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => setModulesView('games')}
+                      className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                        modulesView === 'games'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Games
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModulesView('leaderboard')}
+                      className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors inline-flex items-center gap-1 cursor-pointer ${
+                        modulesView === 'leaderboard'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Trophy className="w-3 h-3 text-amber-600" aria-hidden="true" />
+                      <span>Leaderboard</span>
+                    </button>
+                  </div>
+
+                  {user ? (
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 truncate max-w-[115px]">
+                        <CloudCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{sanitizePlayerName(user)}</span>
+                      </span>
+                      <button
+                        type="button"
+                        disabled={authBusy}
+                        onClick={() => void onSignOut()}
+                        title="Sign out"
+                        aria-label="Sign out"
+                        className="p-1 text-slate-400 hover:text-slate-800 cursor-pointer"
+                      >
+                        <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={authBusy}
+                      onClick={() => void onSignIn()}
+                      className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-[#0A0D13] text-xs font-bold rounded-lg inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <LogIn className="w-3 h-3" aria-hidden="true" />
+                      <span>{authBusy ? '...' : 'Sign in'}</span>
+                    </button>
+                  )}
                 </div>
+
+                {modulesView === 'games' ? (
+                  <div className="divide-y divide-[#ECEFF4] flex-1 overflow-y-auto max-h-[355px] pr-1">
+                    {GAMES_CATALOG.map((game) => {
+                      const stat = records[game.id];
+                      const statLabel =
+                        game.id === 'apex-circuit'
+                          ? stat.bestTimeMs
+                            ? `Best ${(stat.bestTimeMs / 1000).toFixed(2)}s`
+                            : 'No Time'
+                          : `Best ${stat.bestScore.toLocaleString()}`;
+                      return (
+                        <div key={game.id} className="py-3 flex items-center justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 text-[11px] text-slate-500 mb-0.5">
+                              <span>{game.category}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono tabular-nums">{statLabel}</span>
+                            </div>
+                            <h3 className="text-sm font-semibold text-slate-900 truncate">{game.title}</h3>
+                            <p className="text-xs text-slate-500 truncate">{game.tagline}</p>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              aria-label={`${game.title} leaderboard`}
+                              title="View Leaderboard"
+                              onClick={() => {
+                                setLeaderboardGameId(game.id);
+                                setModulesView('leaderboard');
+                              }}
+                              className="p-2 min-h-[38px] bg-[#F4F6F9] hover:bg-[#E7EBF1] border border-[#DCE0E8] text-amber-600 rounded-lg transition-colors cursor-pointer"
+                            >
+                              <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onLaunchGame(game.id, false)}
+                              className="px-3.5 py-2 min-h-[38px] bg-[#1D222B] hover:bg-orange-600 text-white text-xs font-semibold rounded-lg transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                            >
+                              <Play className="w-3 h-3 fill-current" aria-hidden="true" />
+                              <span>Play</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <LeaderboardContent
+                    user={user}
+                    selectedGameId={leaderboardGameId}
+                    onSelectGameId={setLeaderboardGameId}
+                    onSignIn={onSignIn}
+                    onSignOut={onSignOut}
+                    authBusy={authBusy}
+                    compact
+                  />
+                )}
               </div>
             )}
           </aside>

@@ -56,11 +56,31 @@ export interface ApexCar {
   driftFactor: number;
 }
 
+export interface RivalCar {
+  id: number;
+  name: string;
+  primaryColor: number;
+  accentColor: number;
+  cssColor: string;
+  dist: number;
+  laneOffset: number;
+  targetLane: number;
+  baseSpeed: number;
+  speed: number;
+  x: number;
+  y: number;
+  angle: number;
+  isBoosting: boolean;
+  lap: number;
+}
+
 export interface ApexCircuitState {
   worldWidth: number;
   worldHeight: number;
   totalLaps: number;
   lap: number; // 1..3
+  position: number; // 1..6 live race standing
+  totalRacers: number;
   nextCheckpoint: number; // 0..3 (3 means ready to cross finish)
   lastSegIndex: number;
   raceStarted: boolean;
@@ -72,6 +92,7 @@ export interface ApexCircuitState {
   ghostDist: number;
   trauma: number;
   car: ApexCar;
+  rivals: RivalCar[];
   skids: SkidMark[];
   skidCursor: number;
   particles: RaceParticle[];
@@ -86,20 +107,20 @@ export const TOTAL_LAPS = 3;
 
 const CONTROL_POINTS: Vec2[] = [
   { x: 760, y: 1085 },
-  { x: 1180, y: 1085 },
-  { x: 1580, y: 1040 },
-  { x: 1700, y: 780 },
-  { x: 1410, y: 690 },
-  { x: 1210, y: 495 },
-  { x: 1625, y: 315 },
-  { x: 1520, y: 125 },
-  { x: 980, y: 150 },
-  { x: 520, y: 165 },
-  { x: 210, y: 275 },
-  { x: 235, y: 510 },
-  { x: 590, y: 615 },
-  { x: 290, y: 805 },
-  { x: 260, y: 1045 },
+  { x: 1200, y: 1085 },
+  { x: 1590, y: 1035 },
+  { x: 1705, y: 765 },
+  { x: 1410, y: 685 },
+  { x: 1215, y: 490 },
+  { x: 1625, y: 310 },
+  { x: 1515, y: 125 },
+  { x: 970, y: 150 },
+  { x: 510, y: 165 },
+  { x: 205, y: 280 },
+  { x: 240, y: 515 },
+  { x: 585, y: 618 },
+  { x: 280, y: 810 },
+  { x: 265, y: 1045 },
   { x: 520, y: 1085 },
 ];
 
@@ -150,7 +171,7 @@ function buildTrackSamples(samplesPerSeg = 16): {
   return { points, cumDist, totalLength };
 }
 
-export const TRACK_DATA = buildTrackSamples(18);
+export const TRACK_DATA = buildTrackSamples(36);
 export const TRACK_POINTS = TRACK_DATA.points;
 export const TRACK_LENGTH = TRACK_DATA.totalLength;
 
@@ -164,6 +185,17 @@ export const CHECKPOINT_SEGMENTS = [
 const MAX_SKIDS = 240;
 const MAX_PARTICLES = 140;
 
+export function getTrackElevationAtIndex(segFloat: number): number {
+  const n = TRACK_POINTS.length;
+  const wrapped = ((segFloat % n) + n) % n;
+  const a = (wrapped / n) * Math.PI * 2;
+  const env = Math.sin(a * 0.5);
+  const smoothEnv = env * env; // flat 0 slope/height across start/finish grid & pit lane (a ≈ 0)
+  const climb = (1 - Math.cos(a)) * 0.5;
+  const ridgeWave = Math.sin(a * 3) * 1.6 + Math.cos(a * 2 - 0.6) * 1.1;
+  return smoothEnv * (11.2 * climb + ridgeWave + 3.4);
+}
+
 export function getTrackTangent(segIndex: number): number {
   const n = TRACK_POINTS.length;
   const a = TRACK_POINTS[segIndex % n];
@@ -171,7 +203,7 @@ export function getTrackTangent(segIndex: number): number {
   return Math.atan2(b.y - a.y, b.x - a.x);
 }
 
-export function getPointAtDistance(dist: number): { x: number; y: number; angle: number } {
+export function getPointAtDistance(dist: number): { x: number; y: number; angle: number; segFloat: number } {
   const wrapped = ((dist % TRACK_LENGTH) + TRACK_LENGTH) % TRACK_LENGTH;
   const { cumDist, points } = TRACK_DATA;
   let idx = 0;
@@ -189,16 +221,20 @@ export function getPointAtDistance(dist: number): { x: number; y: number; angle:
     x: a.x + (b.x - a.x) * t,
     y: a.y + (b.y - a.y) * t,
     angle: Math.atan2(b.y - a.y, b.x - a.x),
+    segFloat: idx + t,
   };
 }
 
 export function findNearestTrackSample(x: number, y: number): {
   segIndex: number;
+  segFloat: number;
   dist: number;
   nearestX: number;
   nearestY: number;
+  elevation: number;
 } {
   let bestIdx = 0;
+  let bestT = 0;
   let bestDistSq = Infinity;
   let bestX = TRACK_POINTS[0].x;
   let bestY = TRACK_POINTS[0].y;
@@ -217,27 +253,49 @@ export function findNearestTrackSample(x: number, y: number): {
     if (dSq < bestDistSq) {
       bestDistSq = dSq;
       bestIdx = i;
+      bestT = t;
       bestX = px;
       bestY = py;
     }
   }
 
+  const segFloat = bestIdx + bestT;
   return {
     segIndex: bestIdx,
+    segFloat,
     dist: Math.sqrt(bestDistSq),
     nearestX: bestX,
     nearestY: bestY,
+    elevation: getTrackElevationAtIndex(segFloat),
   };
 }
 
+const RIVAL_ROSTER: {
+  name: string;
+  primaryColor: number;
+  accentColor: number;
+  cssColor: string;
+  baseSpeed: number;
+  gridDistOffset: number;
+  lane: number;
+}[] = [
+  { name: 'Vega', primaryColor: 0xef4444, accentColor: 0xfef08a, cssColor: '#EF4444', baseSpeed: 318, gridDistOffset: 280, lane: -28 },
+  { name: 'Nova', primaryColor: 0x0ea5e9, accentColor: 0xf8fafc, cssColor: '#38BDF8', baseSpeed: 304, gridDistOffset: 230, lane: 28 },
+  { name: 'Volt', primaryColor: 0x10b981, accentColor: 0xd9f99d, cssColor: '#10B981', baseSpeed: 292, gridDistOffset: 180, lane: -28 },
+  { name: 'Solar', primaryColor: 0xfacc15, accentColor: 0x1e293b, cssColor: '#FACC15', baseSpeed: 280, gridDistOffset: 130, lane: 28 },
+  { name: 'Pulse', primaryColor: 0xa855f7, accentColor: 0xf0abfc, cssColor: '#C084FC', baseSpeed: 266, gridDistOffset: 80, lane: -28 },
+];
+
 export function createApexCircuitState(): ApexCircuitState {
   // Spawn on starting grid behind Start/Finish gantry facing east
-  const startSeg = TRACK_POINTS.length - 5;
+  const startSeg = TRACK_POINTS.length - 10;
   const startPt = TRACK_POINTS[startSeg];
   const startAngle = getTrackTangent(startSeg);
+  const startDist = TRACK_DATA.cumDist[startSeg];
 
   const boostPadIndices = [
-    15,
+    30,
+    Math.floor(TRACK_POINTS.length * 0.34),
     Math.floor(TRACK_POINTS.length * 0.56),
     Math.floor(TRACK_POINTS.length * 0.89),
   ];
@@ -248,11 +306,37 @@ export function createApexCircuitState(): ApexCircuitState {
     segIndex: seg,
   }));
 
+  const rivals: RivalCar[] = RIVAL_ROSTER.map((spec, idx) => {
+    const rDist = (startDist + spec.gridDistOffset) % TRACK_LENGTH;
+    const pt = getPointAtDistance(rDist);
+    const nx = -Math.sin(pt.angle);
+    const ny = Math.cos(pt.angle);
+    return {
+      id: idx + 1,
+      name: spec.name,
+      primaryColor: spec.primaryColor,
+      accentColor: spec.accentColor,
+      cssColor: spec.cssColor,
+      dist: rDist,
+      laneOffset: spec.lane,
+      targetLane: spec.lane,
+      baseSpeed: spec.baseSpeed,
+      speed: 0,
+      x: pt.x + nx * spec.lane,
+      y: pt.y + ny * spec.lane,
+      angle: pt.angle,
+      isBoosting: false,
+      lap: 1,
+    };
+  });
+
   return {
     worldWidth: WORLD_WIDTH,
     worldHeight: WORLD_HEIGHT,
     totalLaps: TOTAL_LAPS,
     lap: 1,
+    position: rivals.length + 1,
+    totalRacers: rivals.length + 1,
     nextCheckpoint: 0,
     lastSegIndex: startSeg,
     raceStarted: false,
@@ -261,7 +345,7 @@ export function createApexCircuitState(): ApexCircuitState {
     currentLapTime: 0,
     bestLapTime: null,
     lapTimes: [],
-    ghostDist: TRACK_DATA.cumDist[startSeg],
+    ghostDist: startDist,
     trauma: 0,
     car: {
       x: startPt.x,
@@ -278,6 +362,7 @@ export function createApexCircuitState(): ApexCircuitState {
       offTrack: false,
       driftFactor: 0,
     },
+    rivals,
     skids: Array.from({ length: MAX_SKIDS }, () => ({
       active: false,
       x1: 0,
@@ -369,8 +454,40 @@ export function stepApexCircuit(state: ApexCircuitState, rawDt: number, input: A
   if (state.raceStarted) {
     state.totalTime += dt;
     state.currentLapTime += dt;
-    // Target ghost pace ~205 px/s around the circuit
-    state.ghostDist = (state.ghostDist + 235 * dt) % TRACK_LENGTH;
+    // Target ghost pace ~255 px/s around the circuit
+    state.ghostDist = (state.ghostDist + 255 * dt) % TRACK_LENGTH;
+
+    // Advance AI Rival Racers with corner modulation, rubber-banding, and smooth lane weaving
+    for (let i = 0; i < state.rivals.length; i++) {
+      const r = state.rivals[i];
+      const aheadPt = getPointAtDistance(r.dist + 130);
+      const currPt = getPointAtDistance(r.dist);
+      let dAng = Math.abs(aheadPt.angle - currPt.angle);
+      if (dAng > Math.PI) dAng = Math.PI * 2 - dAng;
+      const cornerFactor = Math.max(0.68, 1 - dAng * 0.42);
+      const boostPulse = Math.sin(state.totalTime * 1.15 + r.id * 2.1) > 0.72 && dAng < 0.28;
+      r.isBoosting = boostPulse;
+      const targetSpd = r.baseSpeed * cornerFactor * (boostPulse ? 1.16 : 1.0);
+      r.speed += (targetSpd - r.speed) * Math.min(1, dt * 3.5);
+
+      const prevDist = r.dist;
+      r.dist = (r.dist + r.speed * dt) % TRACK_LENGTH;
+      if (r.dist < prevDist) {
+        r.lap += 1;
+      }
+
+      if (state.totalTime > 2.5 && Math.sin(state.totalTime * 0.65 + r.id * 1.7) > 0.65) {
+        r.targetLane = Math.sin(state.totalTime * 0.4 + r.id * 3.1) * 32;
+      }
+      r.laneOffset += (r.targetLane - r.laneOffset) * Math.min(1, dt * 2.2);
+
+      const pt = getPointAtDistance(r.dist);
+      const nx = -Math.sin(pt.angle);
+      const ny = Math.cos(pt.angle);
+      r.x = pt.x + nx * r.laneOffset;
+      r.y = pt.y + ny * r.laneOffset;
+      r.angle = pt.angle;
+    }
   }
 
   const car = state.car;
@@ -539,20 +656,61 @@ export function stepApexCircuit(state: ApexCircuitState, rawDt: number, input: A
     );
   }
 
+  // Soft Car-to-Rival Bumper Physics (satisfying arcade rubbing without unfair spinouts)
+  for (let i = 0; i < state.rivals.length; i++) {
+    const r = state.rivals[i];
+    const dx = car.x - r.x;
+    const dy = car.y - r.y;
+    const d = Math.hypot(dx, dy);
+    const minDist = 28;
+    if (d > 0.01 && d < minDist) {
+      const nx = dx / d;
+      const ny = dy / d;
+      const push = minDist - d;
+      car.x += nx * push * 0.72;
+      car.y += ny * push * 0.72;
+      const relVx = car.vx - Math.cos(r.angle) * r.speed;
+      const relVy = car.vy - Math.sin(r.angle) * r.speed;
+      const dot = relVx * nx + relVy * ny;
+      if (dot < 0) {
+        car.vx -= nx * dot * 0.85;
+        car.vy -= ny * dot * 0.85;
+        car.vx *= 0.92;
+        car.vy *= 0.92;
+        if (Math.abs(dot) > 45) {
+          state.trauma = Math.min(0.45, state.trauma + 0.14);
+          for (let sp = 0; sp < 5; sp++) {
+            emitRaceParticle(
+              state,
+              (car.x + r.x) * 0.5,
+              (car.y + r.y) * 0.5,
+              (Math.random() - 0.5) * 180,
+              (Math.random() - 0.5) * 180,
+              2.8,
+              0.24,
+              '#FDBA74'
+            );
+          }
+          events.barrierHit = true;
+        }
+      }
+    }
+  }
+
   // Sequential checkpoints & lap detection
   const curSeg = nearest.segIndex;
   const nSegs = TRACK_POINTS.length;
 
   if (state.nextCheckpoint < CHECKPOINT_SEGMENTS.length) {
     const cpSeg = CHECKPOINT_SEGMENTS[state.nextCheckpoint];
-    if (Math.abs(curSeg - cpSeg) <= 6) {
+    if (Math.abs(curSeg - cpSeg) <= 12) {
       state.nextCheckpoint += 1;
       events.checkpointHit = true;
     }
   }
 
   // Crossing start/finish line forward (from high segment index near end to low segment index >= 0)
-  const crossedFinish = state.lastSegIndex > nSegs - 14 && curSeg < 14;
+  const crossedFinish = state.lastSegIndex > nSegs - 28 && curSeg < 28;
   if (crossedFinish && state.nextCheckpoint === CHECKPOINT_SEGMENTS.length) {
     const lapTime = state.currentLapTime;
     state.lapTimes.push(lapTime);
@@ -572,6 +730,25 @@ export function stepApexCircuit(state: ApexCircuitState, rawDt: number, input: A
   }
 
   state.lastSegIndex = curSeg;
+
+  // Live Race Standing (1st..6th)
+  const playerTrackDist = TRACK_DATA.cumDist[curSeg];
+  const playerProgress =
+    (state.lap - 1) * TRACK_LENGTH +
+    (curSeg > nSegs - 26 && state.nextCheckpoint === 0 ? playerTrackDist - TRACK_LENGTH : playerTrackDist);
+  let aheadCount = 0;
+  const startGridDist = TRACK_DATA.cumDist[nSegs - 10];
+  for (let i = 0; i < state.rivals.length; i++) {
+    const r = state.rivals[i];
+    let rLapAdjusted = r.lap - 1;
+    if (r.lap === 1 && r.dist > startGridDist - 20 && r.dist > TRACK_LENGTH * 0.75) {
+      rLapAdjusted = -1;
+    }
+    const rProg = rLapAdjusted * TRACK_LENGTH + r.dist;
+    if (rProg > playerProgress) aheadCount++;
+  }
+  state.position = 1 + aheadCount;
+
   return events;
 }
 

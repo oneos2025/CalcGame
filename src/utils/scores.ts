@@ -6,7 +6,9 @@ export type GameId =
   | 'apex-circuit'
   | 'prism-pop'
   | 'serpent'
-  | 'word-vault';
+  | 'word-vault'
+  | 'pulse-dash'
+  | 'grand-chess';
 
 export interface GameRecord {
   bestScore: number;
@@ -30,6 +32,8 @@ export function createEmptyRecords(): ArcadeRecords {
     'prism-pop': { bestScore: 0, plays: 0, wins: 0, lastPlayedAt: null },
     'serpent': { bestScore: 0, plays: 0, wins: 0, lastPlayedAt: null },
     'word-vault': { bestScore: 0, plays: 0, wins: 0, lastPlayedAt: null },
+    'pulse-dash': { bestScore: 0, plays: 0, wins: 0, lastPlayedAt: null },
+    'grand-chess': { bestScore: 0, plays: 0, wins: 0, lastPlayedAt: null },
   };
 }
 
@@ -102,14 +106,18 @@ export function recordGameOutcome(
   return { records, isNewBest };
 }
 
-export function clearArcadeRecords(): ArcadeRecords {
-  const fresh = createEmptyRecords();
+export function saveArcadeRecords(records: ArcadeRecords): void {
   if (typeof window !== 'undefined') {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
     } catch {
-      // Ignore
+      // Ignore storage error
     }
   }
+}
+
+export function clearArcadeRecords(): ArcadeRecords {
+  const fresh = createEmptyRecords();
+  saveArcadeRecords(fresh);
   return fresh;
 }

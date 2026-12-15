@@ -1,0 +1,344 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 4 && id.size() <= 160 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidGameId(gid) {
+      return gid in [
+        'iron-orbit',
+        'cinder-leap',
+        'tilesmith',
+        'four-line',
+        'apex-circuit',
+        'prism-pop',
+        'serpent',
+        'word-vault',
+        'pulse-dash',
+        'grand-chess'
+      ];
+    }
+
+    // --- Validation Blueprint for ChessMatch ---
+    function isValidChessMatch(data) {
+      return data.keys().hasAll([
+        'matchId', 'roomCode', 'fen', 'lastMove', 'moveLog',
+        'turn', 'status', 'result', 'resultReason',
+        'whiteUid', 'blackUid', 'whiteName', 'blackName',
+        'createdBy', 'winnerUid', 'moveCount', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'matchId', 'roomCode', 'fen', 'lastMove', 'moveLog',
+        'turn', 'status', 'result', 'resultReason',
+        'whiteUid', 'blackUid', 'whiteName', 'blackName',
+        'createdBy', 'winnerUid', 'moveCount', 'createdAt', 'updatedAt'
+      ])
+      && data.matchId is string && data.matchId.size() >= 4 && data.matchId.size() <= 24 && data.matchId.matches('^[A-Za-z0-9_\\-]+$')
+      && data.roomCode is string && data.roomCode.size() >= 4 && data.roomCode.size() <= 16 && data.roomCode.matches('^[A-Z0-9\\-]+$')
+      && data.fen is string && data.fen.size() >= 10 && data.fen.size() <= 140
+      && data.lastMove is string && data.lastMove.size() <= 16
+      && data.moveLog is string && data.moveLog.size() <= 4000
+      && data.turn in ['w', 'b']
+      && data.status in ['waiting', 'active', 'finished']
+      && data.result in ['ongoing', 'white_win', 'black_win', 'draw']
+      && data.resultReason is string && data.resultReason.size() <= 64
+      && data.whiteUid is string && data.whiteUid.size() <= 128
+      && data.blackUid is string && data.blackUid.size() <= 128
+      && data.whiteName is string && data.whiteName.size() <= 48
+      && data.blackName is string && data.blackName.size() <= 48
+      && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+      && data.winnerUid is string && data.winnerUid.size() <= 128
+      && data.moveCount is int && data.moveCount >= 0 && data.moveCount <= 800
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isParticipant(data) {
+      return isSignedIn() && (
+        data.whiteUid == request.auth.uid || data.blackUid == request.auth.uid
+      );
+    }
+
+    function isValidCreate(matchId) {
+      return incoming().matchId == matchId
+        && incoming().createdBy == request.auth.uid
+        && incoming().status == 'waiting'
+        && incoming().result == 'ongoing'
+        && incoming().resultReason == ''
+        && incoming().lastMove == ''
+        && incoming().moveLog == ''
+        && incoming().turn == 'w'
+        && incoming().winnerUid == ''
+        && incoming().moveCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().whiteUid == request.auth.uid && incoming().blackUid == '' && incoming().whiteName.size() >= 1 && incoming().blackName == '')
+          || (incoming().blackUid == request.auth.uid && incoming().whiteUid == '' && incoming().blackName.size() >= 1 && incoming().whiteName == '')
+        );
+    }
+
+    function isJoinAction() {
+      return existing().status == 'waiting'
+        && incoming().status == 'active'
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'whiteUid', 'whiteName', 'blackUid', 'blackName', 'status', 'updatedAt'
+        ])
+        && (
+          (
+            existing().whiteUid == ''
+            && existing().blackUid != request.auth.uid
+            && incoming().whiteUid == request.auth.uid
+            && incoming().whiteName.size() >= 1
+            && incoming().blackUid == existing().blackUid
+            && incoming().blackName == existing().blackName
+          )
+          ||
+          (
+            existing().blackUid == ''
+            && existing().whiteUid != request.auth.uid
+            && incoming().blackUid == request.auth.uid
+            && incoming().blackName.size() >= 1
+            && incoming().whiteUid == existing().whiteUid
+            && incoming().whiteName == existing().whiteName
+          )
+        );
+    }
+
+    function isMoveAction() {
+      return existing().status == 'active'
+        && request.auth.uid == (existing().turn == 'w' ? existing().whiteUid : existing().blackUid)
+        && incoming().turn == (existing().turn == 'w' ? 'b' : 'w')
+        && incoming().moveCount == existing().moveCount + 1
+        && incoming().lastMove.size() >= 2
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fen', 'lastMove', 'moveLog', 'turn', 'moveCount',
+          'status', 'result', 'resultReason', 'winnerUid', 'updatedAt'
+        ])
+        && (
+          (
+            incoming().status == 'active'
+            && incoming().result == 'ongoing'
+            && incoming().resultReason == ''
+            && incoming().winnerUid == ''
+          )
+          ||
+          (
+            incoming().status == 'finished'
+            && incoming().resultReason.size() >= 1
+            && (
+              (incoming().result == 'white_win' && incoming().winnerUid == existing().whiteUid)
+              || (incoming().result == 'black_win' && incoming().winnerUid == existing().blackUid)
+              || (incoming().result == 'draw' && incoming().winnerUid == '')
+            )
+          )
+        );
+    }
+
+    function isResignAction() {
+      return existing().status == 'active'
+        && isParticipant(existing())
+        && incoming().status == 'finished'
+        && incoming().resultReason.size() >= 1
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'result', 'resultReason', 'winnerUid', 'updatedAt'
+        ])
+        && (
+          (
+            request.auth.uid == existing().whiteUid
+            && incoming().result == 'black_win'
+            && incoming().winnerUid == existing().blackUid
+          )
+          ||
+          (
+            request.auth.uid == existing().blackUid
+            && incoming().result == 'white_win'
+            && incoming().winnerUid == existing().whiteUid
+          )
+        );
+    }
+
+    match /chess_matches/{matchId} {
+      allow get: if isSignedIn() && isValidId(matchId) && (
+        existing().status == 'waiting' || isParticipant(existing())
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.status == 'waiting'
+        || resource.data.whiteUid == request.auth.uid
+        || resource.data.blackUid == request.auth.uid
+      );
+
+      allow create: if isSignedIn()
+        && isValidId(matchId)
+        && isValidChessMatch(incoming())
+        && isValidCreate(matchId);
+
+      allow update: if isSignedIn()
+        && isValidId(matchId)
+        && isValidChessMatch(incoming())
+        && existing().status != 'finished'
+        && incoming().matchId == existing().matchId
+        && incoming().roomCode == existing().roomCode
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isJoinAction()
+          || isMoveAction()
+          || isResignAction()
+        );
+
+      allow delete: if isSignedIn()
+        && isValidId(matchId)
+        && existing().createdBy == request.auth.uid
+        && existing().status == 'waiting';
+    }
+
+    // --- Validation Blueprint for UserProgress ---
+    function isValidGameRecord(rec) {
+      return rec is map
+        && rec.keys().hasAll(['bestScore', 'bestTimeMs', 'plays', 'wins', 'lastPlayedAt'])
+        && rec.keys().hasOnly(['bestScore', 'bestTimeMs', 'plays', 'wins', 'lastPlayedAt'])
+        && rec.bestScore is int && rec.bestScore >= 0 && rec.bestScore <= 100000000
+        && rec.bestTimeMs is int && rec.bestTimeMs >= 0 && rec.bestTimeMs <= 36000000
+        && rec.plays is int && rec.plays >= 0 && rec.plays <= 100000
+        && rec.wins is int && rec.wins >= 0 && rec.wins <= 100000
+        && rec.lastPlayedAt is string && rec.lastPlayedAt.size() <= 40;
+    }
+
+    function isValidUserProgress(data) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'totalPlays', 'totalWins', 'records', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'displayName', 'totalPlays', 'totalWins', 'records', 'createdAt', 'updatedAt'
+      ])
+      && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid == request.auth.uid
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 48
+      && data.totalPlays is int && data.totalPlays >= 0 && data.totalPlays <= 1000000
+      && data.totalWins is int && data.totalWins >= 0 && data.totalWins <= 1000000
+      && data.records is map
+      && data.records.keys().hasAll([
+        'iron-orbit', 'cinder-leap', 'tilesmith', 'four-line', 'apex-circuit',
+        'prism-pop', 'serpent', 'word-vault', 'pulse-dash', 'grand-chess'
+      ])
+      && data.records.keys().hasOnly([
+        'iron-orbit', 'cinder-leap', 'tilesmith', 'four-line', 'apex-circuit',
+        'prism-pop', 'serpent', 'word-vault', 'pulse-dash', 'grand-chess'
+      ])
+      && isValidGameRecord(data.records['iron-orbit'])
+      && isValidGameRecord(data.records['cinder-leap'])
+      && isValidGameRecord(data.records['tilesmith'])
+      && isValidGameRecord(data.records['four-line'])
+      && isValidGameRecord(data.records['apex-circuit'])
+      && isValidGameRecord(data.records['prism-pop'])
+      && isValidGameRecord(data.records['serpent'])
+      && isValidGameRecord(data.records['word-vault'])
+      && isValidGameRecord(data.records['pulse-dash'])
+      && isValidGameRecord(data.records['grand-chess'])
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    match /user_progress/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && userId == request.auth.uid;
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUserProgress(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUserProgress(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'totalPlays', 'totalWins', 'records', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn()
+        && isValidId(userId)
+        && userId == request.auth.uid;
+    }
+
+    // --- Validation Blueprint for LeaderboardEntry ---
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll([
+        'entryId', 'gameId', 'uid', 'playerName', 'bestScore', 'bestTimeMs',
+        'plays', 'wins', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'entryId', 'gameId', 'uid', 'playerName', 'bestScore', 'bestTimeMs',
+        'plays', 'wins', 'createdAt', 'updatedAt'
+      ])
+      && data.entryId is string && data.entryId.size() >= 4 && data.entryId.size() <= 160 && data.entryId.matches('^[A-Za-z0-9_\\-]+$')
+      && data.gameId is string && isValidGameId(data.gameId)
+      && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid == request.auth.uid
+      && data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 48
+      && data.bestScore is int && data.bestScore >= 0 && data.bestScore <= 100000000
+      && data.bestTimeMs is int && data.bestTimeMs >= 0 && data.bestTimeMs <= 36000000
+      && data.plays is int && data.plays >= 0 && data.plays <= 100000
+      && data.wins is int && data.wins >= 0 && data.wins <= 100000
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    match /leaderboard_entries/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId) && existing().bestScore >= 0;
+
+      allow list: if isSignedIn() && isValidGameId(resource.data.gameId);
+
+      allow create: if isSignedIn()
+        && isValidId(entryId)
+        && isValidLeaderboardEntry(incoming())
+        && entryId == incoming().gameId + '__' + request.auth.uid
+        && incoming().entryId == entryId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(entryId)
+        && isValidLeaderboardEntry(incoming())
+        && existing().uid == request.auth.uid
+        && incoming().entryId == existing().entryId
+        && incoming().gameId == existing().gameId
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'playerName', 'bestScore', 'bestTimeMs', 'plays', 'wins', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn()
+        && isValidId(entryId)
+        && existing().uid == request.auth.uid;
+    }
+  }
+}

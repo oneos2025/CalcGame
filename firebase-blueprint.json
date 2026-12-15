@@ -1,0 +1,276 @@
+{
+  "entities": {
+    "ChessMatch": {
+      "title": "ChessMatch",
+      "description": "An online 3D chess match supporting waiting room matchmaking, real-time move synchronization, and final result tracking.",
+      "type": "object",
+      "properties": {
+        "matchId": {
+          "type": "string",
+          "description": "Unique match identifier and room slug.",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "roomCode": {
+          "type": "string",
+          "description": "Shareable uppercase room code for joining the table.",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "fen": {
+          "type": "string",
+          "description": "Current Forsyth-Edwards Notation board state.",
+          "minLength": 10,
+          "maxLength": 140
+        },
+        "lastMove": {
+          "type": "string",
+          "description": "Coordinate or SAN notation for the most recent move.",
+          "maxLength": 16
+        },
+        "moveLog": {
+          "type": "string",
+          "description": "Space-separated sequence of moves played in SAN notation.",
+          "maxLength": 4000
+        },
+        "turn": {
+          "type": "string",
+          "description": "Active side to move.",
+          "enum": ["w", "b"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Match lifecycle state.",
+          "enum": ["waiting", "active", "finished"]
+        },
+        "result": {
+          "type": "string",
+          "description": "Outcome state of the match.",
+          "enum": ["ongoing", "white_win", "black_win", "draw"]
+        },
+        "resultReason": {
+          "type": "string",
+          "description": "Human-readable termination reason such as Checkmate or Resignation.",
+          "maxLength": 64
+        },
+        "whiteUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the White player, or empty while waiting.",
+          "maxLength": 128
+        },
+        "blackUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the Black player, or empty while waiting.",
+          "maxLength": 128
+        },
+        "whiteName": {
+          "type": "string",
+          "description": "Public player label for White.",
+          "maxLength": 48
+        },
+        "blackName": {
+          "type": "string",
+          "description": "Public player label for Black.",
+          "maxLength": 48
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the match host.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "winnerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the match winner, or empty for ongoing/draw.",
+          "maxLength": 128
+        },
+        "moveCount": {
+          "type": "integer",
+          "description": "Total half-moves played in the match."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the match was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last match mutation."
+        }
+      },
+      "required": [
+        "matchId",
+        "roomCode",
+        "fen",
+        "lastMove",
+        "moveLog",
+        "turn",
+        "status",
+        "result",
+        "resultReason",
+        "whiteUid",
+        "blackUid",
+        "whiteName",
+        "blackName",
+        "createdBy",
+        "winnerUid",
+        "moveCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserProgress": {
+      "title": "UserProgress",
+      "description": "Private cloud-synced best scores, play counts, and wins across all arcade titles for a signed-in user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this progress record.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name.",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "totalPlays": {
+          "type": "integer",
+          "description": "Total recorded sessions across all games."
+        },
+        "totalWins": {
+          "type": "integer",
+          "description": "Total recorded wins across all games."
+        },
+        "records": {
+          "type": "object",
+          "description": "Map keyed by game ID storing per-game bestScore, bestTimeMs, plays, wins, and lastPlayedAt."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when cloud progress was first initialized."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest cloud progress save."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "totalPlays",
+        "totalWins",
+        "records",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public per-game high score entry for a verified signed-in player without storing PII.",
+      "type": "object",
+      "properties": {
+        "entryId": {
+          "type": "string",
+          "description": "Deterministic composite key formatted as <gameId>__<uid>.",
+          "minLength": 4,
+          "maxLength": 160,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "gameId": {
+          "type": "string",
+          "description": "Arcade game identifier.",
+          "enum": [
+            "iron-orbit",
+            "cinder-leap",
+            "tilesmith",
+            "four-line",
+            "apex-circuit",
+            "prism-pop",
+            "serpent",
+            "word-vault",
+            "pulse-dash",
+            "grand-chess"
+          ]
+        },
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "playerName": {
+          "type": "string",
+          "description": "Public display name shown on the leaderboard.",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Highest score recorded for this game."
+        },
+        "bestTimeMs": {
+          "type": "integer",
+          "description": "Fastest completion time in milliseconds (0 when not applicable)."
+        },
+        "plays": {
+          "type": "integer",
+          "description": "Total plays on this title."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total wins on this title."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when leaderboard entry was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when leaderboard entry was updated."
+        }
+      },
+      "required": [
+        "entryId",
+        "gameId",
+        "uid",
+        "playerName",
+        "bestScore",
+        "bestTimeMs",
+        "plays",
+        "wins",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/chess_matches/{matchId}": {
+      "schema": {
+        "$ref": "#/entities/ChessMatch"
+      },
+      "description": "Stores live multiplayer 3D chess rooms, state transitions, and final results without storing user PII."
+    },
+    "/user_progress/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProgress"
+      },
+      "description": "Private owner-only cloud save storing cumulative scores, best times, and session stats across all 10 games."
+    },
+    "/leaderboard_entries/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/LeaderboardEntry"
+      },
+      "description": "Public non-PII high score entries keyed by <gameId>__<uid> for global rankings."
+    }
+  }
+}

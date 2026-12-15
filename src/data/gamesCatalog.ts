@@ -76,11 +76,11 @@ export const GAMES_CATALOG: GameMeta[] = [
     id: 'apex-circuit',
     title: 'Apex Circuit',
     category: 'Racing',
-    players: 'Time Trial',
+    players: 'vs 5 Rivals',
     avgSession: '1–3 min',
-    tagline: 'Three-lap tarmac circuit time trial against a pace ghost.',
+    tagline: 'Three-lap high-speed circuit battle against five rival racers.',
     description:
-      'Carve through sweeping hairpins and chicanes across three timed laps. Hit nitro boost pads, manage lateral drift grip over apex kerbs, and beat your fastest circuit record.',
+      'Battle five rival drivers across sweeping curves and fast chicanes over three laps. Hit glowing nitro pads, carve apex kerbs cleanly, and fight into first place.',
     controlsSummary: 'WASD / Arrows Drive · Space Boost · R Restart · P Pause',
     image: '/src/assets/images/game_apex_circuit_1797267884995.jpg',
     accentHex: '#F97316',
@@ -122,6 +122,32 @@ export const GAMES_CATALOG: GameMeta[] = [
     controlsSummary: 'Keyboard or On-Screen Keys Type · Enter Submit · Backspace Erase',
     image: '/src/assets/images/game_word_vault_1797269020170.jpg',
     accentHex: '#10B981',
+  },
+  {
+    id: 'pulse-dash',
+    title: 'Pulse Dash',
+    category: 'Arcade',
+    players: '1 Player',
+    avgSession: '2–5 min',
+    tagline: '3D neon rhythm runner with spikes, bounce pads, air orbs, and ship portals.',
+    description:
+      'Vault crystal spikes, chain mid-air orb jumps, and pilot through ship portals across three rhythmic 3D obstacle courses synchronized to a driving synth pulse.',
+    controlsSummary: 'Space / W / Up / Click Jump & Thrust · R Restart Course · P Pause',
+    image: '/src/assets/images/game_pulse_dash_1797356621076.jpg',
+    accentHex: '#06B6D4',
+  },
+  {
+    id: 'grand-chess',
+    title: 'Grand Chess',
+    category: 'Strategy',
+    players: 'Online 2P · Bot',
+    avgSession: '5–15 min',
+    tagline: '3D walnut & Staunton chess with live online multiplayer rooms and tactical AI.',
+    description:
+      'Play full FIDE chess on an orbitable 3D walnut and maple board with sculpted Staunton pieces. Host or join live online rooms with room codes, pass-and-play locally, or challenge the AI engine.',
+    controlsSummary: 'Click Piece & Square to Move · Drag Board to Orbit · R Reset Local',
+    image: '/src/assets/images/game_grand_chess_1797356621177.jpg',
+    accentHex: '#D4A438',
   },
 ];
 
