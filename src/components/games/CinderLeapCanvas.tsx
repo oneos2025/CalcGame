@@ -8,6 +8,7 @@ import {
   stepCinderLeap,
 } from '../../games/cinder-leap/engine';
 import { soundEngine } from '../../utils/audio';
+import { createBeveledBox } from '../../utils/threePrimitives';
 import { createContactShadowTexture, createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 
@@ -184,32 +185,35 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onGam
     skyGroup.add(horizonBand);
     scene.add(skyGroup);
 
-    // Parallax Gothic Spire Towers (2x4 warm gothic window grid)
+    // Parallax Gothic Spire Towers (beveled shafts, cornices, octagonal spires, arched windows)
     const towerMat = new THREE.MeshStandardMaterial({ color: 0x182032, roughness: 0.85, metalness: 0.1 });
     const spireMat = new THREE.MeshStandardMaterial({ color: 0x243047, roughness: 0.65, metalness: 0.25 });
     const winMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+    const winArchGeo = new THREE.CapsuleGeometry(0.22, 0.56, 4, 8);
     const towers: { group: THREE.Group; baseIdx: number }[] = [];
 
     for (let i = 0; i < TOWER_COUNT; i++) {
       const tg = new THREE.Group();
       const bh = 16 + ((i * 7) % 11);
       const bw = 5.4 + (i % 2) * 1.4;
-      const body = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 4.5), towerMat);
+      const body = new THREE.Mesh(createBeveledBox(bw, bh, 4.5, 0.24, 2), towerMat);
       body.position.y = -18 + bh * 0.5;
-      tg.add(body);
+      const corniceCap = new THREE.Mesh(createBeveledBox(bw + 0.48, 0.62, 4.9, 0.12, 2), spireMat);
+      corniceCap.position.y = -18 + bh;
+      tg.add(body, corniceCap);
 
       if (i % 2 === 0) {
-        const spire = new THREE.Mesh(new THREE.ConeGeometry(bw * 0.48, 5.8, 4), spireMat);
-        spire.rotation.y = Math.PI * 0.25;
-        spire.position.y = -18 + bh + 2.9;
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(bw * 0.48, 6.2, 8), spireMat);
+        spire.position.y = -18 + bh + 3.2;
         tg.add(spire);
       }
 
       for (let row = 0; row < 4; row++) {
         for (let col = 0; col < 2; col++) {
           if ((i + row + col) % 4 === 0) continue;
-          const pane = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.88, 0.12), winMat);
-          pane.position.set((col - 0.5) * 1.6, -18 + bh - 2.0 - row * 2.1, 2.3);
+          const pane = new THREE.Mesh(winArchGeo, winMat);
+          pane.scale.z = 0.28;
+          pane.position.set((col - 0.5) * 1.6, -18 + bh - 2.0 - row * 2.1, 2.28);
           tg.add(pane);
         }
       }
@@ -239,34 +243,41 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onGam
       roughness: 0.4,
     });
 
-    const unitBox = new THREE.BoxGeometry(1, 1, 1);
+    const unitBevel = createBeveledBox(1, 1, 1, 0.032, 2);
+    const chimneyStackGeo = createBeveledBox(1.22, 1.72, 1.22, 0.08, 2);
+    const chimneyCrownGeo = createBeveledBox(1.42, 0.26, 1.42, 0.06, 2);
+    const chimneyPotGeo = new THREE.CylinderGeometry(0.17, 0.22, 0.46, 12);
     const platformSlots: PlatformSlot[] = [];
 
     for (let i = 0; i < MAX_PLATFORMS; i++) {
       const group = new THREE.Group();
-      const body = new THREE.Mesh(unitBox, buildingMat);
+      const body = new THREE.Mesh(unitBevel, buildingMat);
       body.receiveShadow = true;
-      const cornice = new THREE.Mesh(unitBox, corniceMat);
+      const cornice = new THREE.Mesh(unitBevel, corniceMat);
       cornice.receiveShadow = true;
       cornice.castShadow = true;
-      const trim = new THREE.Mesh(unitBox, trimMat);
+      const trim = new THREE.Mesh(unitBevel, trimMat);
 
       const lampGroup = new THREE.Group();
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.5, 8), ironMat);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.5, 10), ironMat);
       post.position.y = 1.25;
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.22, 6), ironMat);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.24, 8), ironMat);
       cap.position.y = 2.68;
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), bulbMat);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 10), bulbMat);
       bulb.position.y = 2.52;
       lampGroup.add(post, cap, bulb);
 
       const chimneyGroup = new THREE.Group();
-      const stack = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.75, 1.2), chimneyBrickMat);
-      stack.position.y = 0.875;
+      const stack = new THREE.Mesh(chimneyStackGeo, chimneyBrickMat);
+      stack.position.y = 0.86;
       stack.castShadow = true;
-      const crown = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.24, 1.36), chimneyRimMat);
-      crown.position.y = 1.78;
-      chimneyGroup.add(stack, crown);
+      const crown = new THREE.Mesh(chimneyCrownGeo, chimneyRimMat);
+      crown.position.y = 1.76;
+      const potL = new THREE.Mesh(chimneyPotGeo, chimneyBrickMat);
+      potL.position.set(-0.28, 2.08, 0);
+      const potR = new THREE.Mesh(chimneyPotGeo, chimneyBrickMat);
+      potR.position.set(0.28, 2.08, 0);
+      chimneyGroup.add(stack, crown, potL, potR);
 
       group.add(body, cornice, trim, lampGroup, chimneyGroup);
       group.visible = false;
@@ -297,52 +308,86 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onGam
       emberSlots.push({ group, core, ring });
     }
 
-    // Composite 7-Part Hooded Courier Model
+    // Sculpted Billowing Hooded Courier Model (Lathe cloak, curved scarf ribbons, lantern)
     const courierRoot = new THREE.Group();
     const courierScaleGroup = new THREE.Group();
     courierRoot.add(courierScaleGroup);
 
-    const cloakMat = new THREE.MeshPhysicalMaterial({ color: 0xf8fafc, roughness: 0.42, clearcoat: 0.3 });
-    const hoodMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
+    const cloakMat = new THREE.MeshPhysicalMaterial({ color: 0xf8fafc, roughness: 0.38, clearcoat: 0.35 });
+    const hoodMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.48 });
     const scarfMat = new THREE.MeshStandardMaterial({
       color: 0xfb923c,
       emissive: 0x7c2d12,
-      emissiveIntensity: 0.3,
-      roughness: 0.35,
+      emissiveIntensity: 0.32,
+      roughness: 0.32,
     });
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
 
-    const cloakBody = new THREE.Mesh(new THREE.ConeGeometry(0.56, 1.35, 8), cloakMat);
-    cloakBody.position.y = 0.96;
+    const cloakPts = [
+      new THREE.Vector2(0.58, 0),
+      new THREE.Vector2(0.52, 0.28),
+      new THREE.Vector2(0.38, 0.72),
+      new THREE.Vector2(0.32, 1.1),
+      new THREE.Vector2(0.24, 1.28),
+      new THREE.Vector2(0, 1.32),
+    ];
+    const cloakBody = new THREE.Mesh(new THREE.LatheGeometry(cloakPts, 18), cloakMat);
+    cloakBody.position.y = 0.28;
     cloakBody.castShadow = true;
     courierScaleGroup.add(cloakBody);
 
-    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), hoodMat);
-    hood.position.set(0.06, 1.6, 0);
+    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.33, 16, 14), hoodMat);
+    hood.position.set(0.05, 1.62, 0);
+    hood.scale.set(1.08, 1.0, 0.96);
     hood.castShadow = true;
-    courierScaleGroup.add(hood);
+    const cowlTail = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.44, 10), hoodMat);
+    cowlTail.rotation.z = Math.PI * 0.62;
+    cowlTail.position.set(-0.26, 1.66, 0);
+    courierScaleGroup.add(hood, cowlTail);
 
-    const eyes = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.24), eyeMat);
-    eyes.position.set(0.28, 1.6, 0);
+    const eyes = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.16, 4, 8), eyeMat);
+    eyes.rotation.x = Math.PI * 0.5;
+    eyes.position.set(0.31, 1.61, 0);
     courierScaleGroup.add(eyes);
+
+    const beltLantern = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), eyeMat);
+    beltLantern.position.set(0.32, 0.88, 0.26);
+    courierScaleGroup.add(beltLantern);
 
     const leftLegPivot = new THREE.Group();
     leftLegPivot.position.set(0, 0.45, -0.15);
-    const leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.46, 8), cloakMat);
+    const leftLeg = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.34, 4, 8), cloakMat);
     leftLeg.position.y = -0.22;
     leftLegPivot.add(leftLeg);
 
     const rightLegPivot = new THREE.Group();
     rightLegPivot.position.set(0, 0.45, 0.15);
-    const rightLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.46, 8), cloakMat);
+    const rightLeg = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.34, 4, 8), cloakMat);
     rightLeg.position.y = -0.22;
     rightLegPivot.add(rightLeg);
     courierScaleGroup.add(leftLegPivot, rightLegPivot);
 
-    // 2-segment trailing scarf
-    const scarfA = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.16, 0.22), scarfMat);
+    // 2-segment tapered ribbon scarf
+    const makeScarfGeo = (len: number, h: number) => {
+      const sh = new THREE.Shape();
+      sh.moveTo(len * 0.5, -h * 0.5);
+      sh.quadraticCurveTo(0, -h * 0.8, -len * 0.5, -h * 0.3);
+      sh.lineTo(-len * 0.5, h * 0.3);
+      sh.quadraticCurveTo(0, h * 0.8, len * 0.5, h * 0.5);
+      sh.closePath();
+      const g = new THREE.ExtrudeGeometry(sh, {
+        depth: 0.16,
+        bevelEnabled: true,
+        bevelThickness: 0.03,
+        bevelSize: 0.03,
+        bevelSegments: 2,
+      });
+      g.center();
+      return g;
+    };
+    const scarfA = new THREE.Mesh(makeScarfGeo(0.76, 0.15), scarfMat);
     scarfA.position.set(-0.48, 1.4, 0);
-    const scarfB = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.13, 0.18), scarfMat);
+    const scarfB = new THREE.Mesh(makeScarfGeo(0.68, 0.11), scarfMat);
     scarfB.position.set(-1.02, 1.28, 0);
     courierScaleGroup.add(scarfA, scarfB);
     scene.add(courierRoot);
@@ -357,8 +402,8 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onGam
     courierShadow.visible = false;
     scene.add(courierShadow);
 
-    // Pooled InstancedMesh Particles
-    const sparkGeo = new THREE.OctahedronGeometry(0.18, 0);
+    // Pooled InstancedMesh Smooth Particles
+    const sparkGeo = new THREE.IcosahedronGeometry(0.17, 1);
     const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const sparkMesh = new THREE.InstancedMesh(sparkGeo, sparkMat, MAX_SPARKS);
     sparkMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

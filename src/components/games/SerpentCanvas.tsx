@@ -10,6 +10,7 @@ import {
   stepSerpent,
 } from '../../games/serpent/engine';
 import { soundEngine } from '../../utils/audio';
+import { createBeveledBox } from '../../utils/threePrimitives';
 import { createContactShadowTexture, createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 
@@ -124,18 +125,23 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onGameOv
     rimLight.position.set(-14, 10, -14);
     scene.add(rimLight);
 
-    // Dark Arena Pedestal
+    // Beveled Dark Arena Pedestal + Sub-Plinth
     const plinth = new THREE.Mesh(
-      new THREE.BoxGeometry(21.6, 1.4, 21.6),
-      new THREE.MeshStandardMaterial({ color: 0x111722, roughness: 0.72, metalness: 0.25 })
+      createBeveledBox(21.8, 1.4, 21.8, 0.24, 2),
+      new THREE.MeshStandardMaterial({ color: 0x111722, roughness: 0.68, metalness: 0.28 })
     );
     plinth.position.set(0, -0.82, 0);
     plinth.receiveShadow = true;
-    scene.add(plinth);
+    const subPlinth = new THREE.Mesh(
+      createBeveledBox(22.5, 0.45, 22.5, 0.14, 2),
+      new THREE.MeshStandardMaterial({ color: 0x1b2436, roughness: 0.5, metalness: 0.45 })
+    );
+    subPlinth.position.set(0, -1.42, 0);
+    scene.add(plinth, subPlinth);
 
-    // 400 Checkerboard Instanced Tiles
-    const tileGeo = new THREE.BoxGeometry(0.92, 0.14, 0.92);
-    const tileMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, metalness: 0.15 });
+    // 400 Checkerboard Chamfered Instanced Tiles
+    const tileGeo = createBeveledBox(0.92, 0.14, 0.92, 0.08, 1);
+    const tileMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.52, metalness: 0.18 });
     const tileMesh = new THREE.InstancedMesh(tileGeo, tileMat, MAX_SEGMENTS);
     tileMesh.receiveShadow = true;
     let tIdx = 0;
@@ -155,51 +161,74 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onGameOv
     if (tileMesh.instanceColor) tileMesh.instanceColor.needsUpdate = true;
     scene.add(tileMesh);
 
-    // Perimeter Glow Rails
+    // Tubular Energy Conduit Perimeter Rails + Spherical Corner Stanchions
     const railMat = new THREE.MeshStandardMaterial({
       color: 0xf59e0b,
       emissive: 0xd97706,
       emissiveIntensity: 0.55,
-      roughness: 0.25,
-      metalness: 0.6,
+      roughness: 0.22,
+      metalness: 0.65,
     });
-    const railDefs: [number, number, number, number][] = [
-      [0, -10.35, 21.2, 0.36],
-      [0, 10.35, 21.2, 0.36],
-      [-10.35, 0, 0.36, 20.4],
-      [10.35, 0, 0.36, 20.4],
-    ];
-    for (const [rx, rz, rw, rd] of railDefs) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(rw, 0.32, rd), railMat);
-      rail.position.set(rx, 0.12, rz);
-      rail.castShadow = true;
-      scene.add(rail);
+    const hRailGeo = new THREE.CylinderGeometry(0.17, 0.17, 20.7, 12);
+    hRailGeo.rotateZ(Math.PI * 0.5);
+    const vRailGeo = new THREE.CylinderGeometry(0.17, 0.17, 20.7, 12);
+    vRailGeo.rotateX(Math.PI * 0.5);
+    const railN = new THREE.Mesh(hRailGeo, railMat);
+    railN.position.set(0, 0.18, -10.35);
+    const railS = new THREE.Mesh(hRailGeo, railMat);
+    railS.position.set(0, 0.18, 10.35);
+    const railW = new THREE.Mesh(vRailGeo, railMat);
+    railW.position.set(-10.35, 0.18, 0);
+    const railE = new THREE.Mesh(vRailGeo, railMat);
+    railE.position.set(10.35, 0.18, 0);
+    railN.castShadow = railS.castShadow = railW.castShadow = railE.castShadow = true;
+    scene.add(railN, railS, railW, railE);
+
+    const postBaseGeo = new THREE.CylinderGeometry(0.24, 0.28, 0.42, 12);
+    const postOrbGeo = new THREE.SphereGeometry(0.28, 14, 12);
+    const stanchionMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.3, metalness: 0.8 });
+    for (const sx of [-10.35, 10.35]) {
+      for (const sz of [-10.35, 10.35]) {
+        const pb = new THREE.Mesh(postBaseGeo, stanchionMat);
+        pb.position.set(sx, 0.08, sz);
+        const po = new THREE.Mesh(postOrbGeo, railMat);
+        po.position.set(sx, 0.24, sz);
+        scene.add(pb, po);
+      }
     }
 
     // Contact Shadow Texture
     const shadowTex = createContactShadowTexture();
     const shadowMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.65 });
 
-    // 3D Ruby Apple Group
+    // 3D Ruby Apple Group with curved botanical ExtrudeGeometry leaf
     const appleGroup = new THREE.Group();
     const appleBody = new THREE.Mesh(
-      new THREE.SphereGeometry(0.4, 16, 14),
-      new THREE.MeshPhysicalMaterial({ color: 0xf43f5e, roughness: 0.18, clearcoat: 0.95, emissive: 0x4c0519, emissiveIntensity: 0.25 })
+      new THREE.SphereGeometry(0.4, 20, 16),
+      new THREE.MeshPhysicalMaterial({ color: 0xf43f5e, roughness: 0.16, clearcoat: 0.95, emissive: 0x4c0519, emissiveIntensity: 0.25 })
     );
     appleBody.scale.set(1, 0.88, 1);
     appleBody.position.y = 0.44;
     appleBody.castShadow = true;
     const stem = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.04, 0.05, 0.24, 6),
+      new THREE.CylinderGeometry(0.035, 0.05, 0.26, 8),
       new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 })
     );
     stem.position.set(0, 0.82, 0);
-    const leaf = new THREE.Mesh(
-      new THREE.BoxGeometry(0.24, 0.06, 0.12),
-      new THREE.MeshStandardMaterial({ color: 0x34d399, roughness: 0.35 })
-    );
-    leaf.position.set(0.12, 0.86, 0);
-    leaf.rotation.z = 0.3;
+    const leafShape = new THREE.Shape();
+    leafShape.moveTo(0, 0);
+    leafShape.quadraticCurveTo(0.14, 0.14, 0.3, 0.04);
+    leafShape.quadraticCurveTo(0.14, -0.08, 0, 0);
+    const leafGeo = new THREE.ExtrudeGeometry(leafShape, {
+      depth: 0.03,
+      bevelEnabled: true,
+      bevelThickness: 0.012,
+      bevelSize: 0.012,
+      bevelSegments: 2,
+    });
+    const leaf = new THREE.Mesh(leafGeo, new THREE.MeshStandardMaterial({ color: 0x34d399, roughness: 0.32 }));
+    leaf.position.set(0.02, 0.84, -0.015);
+    leaf.rotation.z = 0.28;
     const appleRing = new THREE.Mesh(
       new THREE.RingGeometry(0.42, 0.5, 24),
       new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.45, side: THREE.DoubleSide })
@@ -225,7 +254,7 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onGameOv
     bonusCrystal.position.y = 0.52;
     bonusCrystal.castShadow = true;
     const bonusHalo = new THREE.Mesh(
-      new THREE.TorusGeometry(0.48, 0.045, 8, 24),
+      new THREE.TorusGeometry(0.48, 0.045, 10, 28),
       new THREE.MeshBasicMaterial({ color: 0xfef3c7 })
     );
     bonusHalo.rotation.x = Math.PI * 0.5;
@@ -234,31 +263,49 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onGameOv
     bonusGroup.visible = false;
     scene.add(bonusGroup);
 
-    // Sculpted 3D Serpent Head Group
+    // Sculpted Organic 3D Serpent Head Group
     const headGroup = new THREE.Group();
-    const headMat = new THREE.MeshPhysicalMaterial({ color: 0x34d399, roughness: 0.25, clearcoat: 0.75 });
-    const headMain = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.54, 0.84), headMat);
-    headMain.position.y = 0.34;
+    const headMat = new THREE.MeshPhysicalMaterial({ color: 0x34d399, roughness: 0.22, clearcoat: 0.82 });
+    const headMain = new THREE.Mesh(new THREE.SphereGeometry(0.48, 18, 14), headMat);
+    headMain.scale.set(1.06, 0.68, 0.94);
+    headMain.position.set(-0.02, 0.36, 0);
     headMain.castShadow = true;
-    const snout = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.36, 0.62), headMat);
-    snout.position.set(0.36, 0.26, 0);
+    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 12), headMat);
+    snout.scale.set(1.15, 0.64, 0.84);
+    snout.position.set(0.34, 0.29, 0);
     snout.castShadow = true;
+    const browGeo = new THREE.CapsuleGeometry(0.08, 0.2, 4, 8);
+    browGeo.rotateZ(Math.PI * 0.5);
+    const browL = new THREE.Mesh(browGeo, headMat);
+    browL.position.set(0.18, 0.54, -0.22);
+    const browR = browL.clone();
+    browR.position.z = 0.22;
+
     const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
     const pupilMat = new THREE.MeshBasicMaterial({ color: 0x090d14 });
-    const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), eyeWhiteMat);
-    eyeL.position.set(0.24, 0.54, -0.24);
+    const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), eyeWhiteMat);
+    eyeL.position.set(0.24, 0.52, -0.25);
     const eyeR = eyeL.clone();
-    eyeR.position.z = 0.24;
-    const pupilL = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), pupilMat);
-    pupilL.position.set(0.32, 0.56, -0.25);
+    eyeR.position.z = 0.25;
+    const pupilL = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), pupilMat);
+    pupilL.position.set(0.32, 0.54, -0.26);
     const pupilR = pupilL.clone();
-    pupilR.position.z = 0.25;
-    const tongue = new THREE.Mesh(
-      new THREE.BoxGeometry(0.28, 0.04, 0.1),
-      new THREE.MeshBasicMaterial({ color: 0xf43f5e })
-    );
-    tongue.position.set(0.62, 0.22, 0);
-    headGroup.add(headMain, snout, eyeL, eyeR, pupilL, pupilR, tongue);
+    pupilR.position.z = 0.26;
+
+    const tongueShape = new THREE.Shape();
+    tongueShape.moveTo(0, -0.04);
+    tongueShape.lineTo(0.22, -0.04);
+    tongueShape.lineTo(0.34, -0.1);
+    tongueShape.lineTo(0.26, 0);
+    tongueShape.lineTo(0.34, 0.1);
+    tongueShape.lineTo(0.22, 0.04);
+    tongueShape.lineTo(0, 0.04);
+    tongueShape.closePath();
+    const tongueGeo = new THREE.ExtrudeGeometry(tongueShape, { depth: 0.03, bevelEnabled: false });
+    tongueGeo.rotateX(Math.PI * 0.5);
+    const tongue = new THREE.Mesh(tongueGeo, new THREE.MeshBasicMaterial({ color: 0xf43f5e }));
+    tongue.position.set(0.48, 0.24, 0);
+    headGroup.add(headMain, snout, browL, browR, eyeL, eyeR, pupilL, pupilR, tongue);
     scene.add(headGroup);
 
     const headShadow = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), shadowMat);
@@ -266,17 +313,17 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onGameOv
     headShadow.position.y = 0.02;
     scene.add(headShadow);
 
-    // Instanced Serpent Body Segments + Dorsal Ridges
-    const segGeo = new THREE.SphereGeometry(0.41, 14, 12);
-    const segMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, clearcoat: 0.6 });
+    // Instanced Serpent Body Segments
+    const segGeo = new THREE.SphereGeometry(0.41, 16, 14);
+    const segMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.28, clearcoat: 0.65 });
     const bodyMesh = new THREE.InstancedMesh(segGeo, segMat, MAX_SEGMENTS);
     bodyMesh.castShadow = true;
     bodyMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     bodyMesh.count = 0;
     scene.add(bodyMesh);
 
-    // Instanced Spark Particles
-    const sparkGeo = new THREE.OctahedronGeometry(0.14, 0);
+    // Instanced Smooth Spark Orbs
+    const sparkGeo = new THREE.IcosahedronGeometry(0.13, 1);
     const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const sparkMesh = new THREE.InstancedMesh(sparkGeo, sparkMat, MAX_SPARKS);
     sparkMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

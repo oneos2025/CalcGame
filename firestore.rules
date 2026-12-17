@@ -35,7 +35,21 @@ service cloud.firestore {
         'serpent',
         'word-vault',
         'pulse-dash',
-        'grand-chess'
+        'grand-chess',
+        'sky-ace',
+        'dune-rally',
+        'tunnel-rush-3d',
+        'tank-bastion',
+        'voxel-tower',
+        'golf-links',
+        'billiards-club',
+        'bowling-alley',
+        'alpine-slalom',
+        'harbor-patrol',
+        'mech-arena',
+        'cube-cascade',
+        'marble-labyrinth',
+        'star-trench'
       ];
     }
 
@@ -241,11 +255,17 @@ service cloud.firestore {
       && data.records is map
       && data.records.keys().hasAll([
         'iron-orbit', 'cinder-leap', 'tilesmith', 'four-line', 'apex-circuit',
-        'prism-pop', 'serpent', 'word-vault', 'pulse-dash', 'grand-chess'
+        'prism-pop', 'serpent', 'word-vault', 'pulse-dash', 'grand-chess',
+        'sky-ace', 'dune-rally', 'tunnel-rush-3d', 'tank-bastion', 'voxel-tower',
+        'golf-links', 'billiards-club', 'bowling-alley', 'alpine-slalom', 'harbor-patrol',
+        'mech-arena', 'cube-cascade', 'marble-labyrinth', 'star-trench'
       ])
       && data.records.keys().hasOnly([
         'iron-orbit', 'cinder-leap', 'tilesmith', 'four-line', 'apex-circuit',
-        'prism-pop', 'serpent', 'word-vault', 'pulse-dash', 'grand-chess'
+        'prism-pop', 'serpent', 'word-vault', 'pulse-dash', 'grand-chess',
+        'sky-ace', 'dune-rally', 'tunnel-rush-3d', 'tank-bastion', 'voxel-tower',
+        'golf-links', 'billiards-club', 'bowling-alley', 'alpine-slalom', 'harbor-patrol',
+        'mech-arena', 'cube-cascade', 'marble-labyrinth', 'star-trench'
       ])
       && isValidGameRecord(data.records['iron-orbit'])
       && isValidGameRecord(data.records['cinder-leap'])
@@ -257,6 +277,20 @@ service cloud.firestore {
       && isValidGameRecord(data.records['word-vault'])
       && isValidGameRecord(data.records['pulse-dash'])
       && isValidGameRecord(data.records['grand-chess'])
+      && isValidGameRecord(data.records['sky-ace'])
+      && isValidGameRecord(data.records['dune-rally'])
+      && isValidGameRecord(data.records['tunnel-rush-3d'])
+      && isValidGameRecord(data.records['tank-bastion'])
+      && isValidGameRecord(data.records['voxel-tower'])
+      && isValidGameRecord(data.records['golf-links'])
+      && isValidGameRecord(data.records['billiards-club'])
+      && isValidGameRecord(data.records['bowling-alley'])
+      && isValidGameRecord(data.records['alpine-slalom'])
+      && isValidGameRecord(data.records['harbor-patrol'])
+      && isValidGameRecord(data.records['mech-arena'])
+      && isValidGameRecord(data.records['cube-cascade'])
+      && isValidGameRecord(data.records['marble-labyrinth'])
+      && isValidGameRecord(data.records['star-trench'])
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }

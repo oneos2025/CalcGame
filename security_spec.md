@@ -4,7 +4,7 @@
 
 1. **Zero PII Storage**: `chess_matches`, `user_progress`, and `leaderboard_entries` store only Firebase Auth UIDs and display labels (`whiteName`, `blackName`, `displayName`, `playerName`). Emails, phones, and addresses are never stored.
 2. **Authenticated Auth Required for Writes**: Every `create`, `update`, and `delete` requires `request.auth != null` (supporting both Google and Email/Password providers), with strict ownership bound directly to `request.auth.uid`.
-3. **Owner-Only Cloud Saves (`user_progress/{userId}`)**: Only `userId == request.auth.uid` may read, create, update, or delete their progress document. Collection `list` queries are completely denied. All 10 game keys and their integer/string bounds are strictly validated.
+3. **Owner-Only Cloud Saves (`user_progress/{userId}`)**: Only `userId == request.auth.uid` may read, create, update, or delete their progress document. Collection `list` queries are completely denied. All 24 game keys and their integer/string bounds are strictly validated.
 4. **Deterministic Anti-Spam Leaderboard Keys (`leaderboard_entries/{entryId}`)**: Every entry must use `entryId == gameId + '__' + request.auth.uid`, guaranteeing at most one entry per player per game. Only `uid == request.auth.uid` may create, update, or delete their entry, and `gameId`, `uid`, `entryId`, and `createdAt` are immutable after creation.
 5. **Scoped Leaderboard Queries**: `list` on `leaderboard_entries` explicitly checks `isSignedIn() && resource.data.gameId in [...]`.
 6. **Chess Match Lifecycle**: Host seat integrity on `create`, waiting-to-active join action, turn-authoritative move transitions, terminal state lock on `status == 'finished'`, and `request.time` server timestamp enforcement.

@@ -12,6 +12,8 @@ import {
   ROWS,
 } from '../../games/four-line/engine';
 import { soundEngine } from '../../utils/audio';
+import { createWoodGrainTexture } from '../../utils/threeMaterials';
+import { createBeveledBox } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 
@@ -177,7 +179,6 @@ export function FourLineBoard({ phase, runId, onGameOver }: FourLineBoardProps) 
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handlePlayerDrop]);
 
-  // 3D Walnut & Brass Connect-Four Stand
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
@@ -189,7 +190,7 @@ export function FourLineBoard({ phase, runId, onGameOver }: FourLineBoardProps) 
       fogFar: 60,
       exposure: 1.15,
     });
-    const { scene, renderer } = studio;
+    const { scene, renderer, maxAnisotropy } = studio;
     renderer.domElement.setAttribute('data-testid', 'fourline-canvas');
 
     const camera = new THREE.PerspectiveCamera(34, 560 / 480, 0.5, 80);
@@ -216,45 +217,72 @@ export function FourLineBoard({ phase, runId, onGameOver }: FourLineBoardProps) 
     rimLight.position.set(-10, 4, -8);
     scene.add(rimLight);
 
-    // Desk Floor
+    const deskTex = createWoodGrainTexture('#1a1f2b', '#121620', maxAnisotropy, 4, 2);
     const desk = new THREE.Mesh(
       new THREE.PlaneGeometry(36, 24),
-      new THREE.MeshStandardMaterial({ color: 0x10151f, roughness: 0.85, metalness: 0.1 })
+      new THREE.MeshStandardMaterial({ map: deskTex, roughness: 0.75, metalness: 0.1 })
     );
     desk.rotation.x = -Math.PI * 0.5;
     desk.position.y = -3.72;
     desk.receiveShadow = true;
     scene.add(desk);
 
-    // Walnut Frame & Stanchions
-    const walnutMat = new THREE.MeshStandardMaterial({ color: 0x4b3624, roughness: 0.62, metalness: 0.12 });
-    const slateMat = new THREE.MeshStandardMaterial({ color: 0x1e2430, roughness: 0.48, metalness: 0.28 });
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.28, metalness: 0.8 });
+    // Sculpted Walnut Cabinet Frame, Chamfered Plinth & Turned Brass Corner Finials
+    const walnutTex = createWoodGrainTexture('#5b3a22', '#382010', maxAnisotropy, 2, 2);
+    const walnutMat = new THREE.MeshPhysicalMaterial({
+      map: walnutTex,
+      roughness: 0.36,
+      metalness: 0.1,
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.25,
+    });
+    const slateMat = new THREE.MeshStandardMaterial({ color: 0x1e2430, roughness: 0.42, metalness: 0.32 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.24, metalness: 0.85 });
 
-    const boardPanel = new THREE.Mesh(new THREE.BoxGeometry(7.9, 6.6, 0.42), slateMat);
+    const boardPanel = new THREE.Mesh(createBeveledBox(7.92, 6.62, 0.44, 0.14, 2), slateMat);
     boardPanel.castShadow = true;
     boardPanel.receiveShadow = true;
     scene.add(boardPanel);
 
-    const leftPost = new THREE.Mesh(new THREE.BoxGeometry(0.42, 7.1, 0.68), walnutMat);
+    const postGeo = createBeveledBox(0.46, 7.1, 0.72, 0.09, 2);
+    const leftPost = new THREE.Mesh(postGeo, walnutMat);
     leftPost.position.set(-4.16, -0.1, 0);
     leftPost.castShadow = true;
-    const rightPost = new THREE.Mesh(new THREE.BoxGeometry(0.42, 7.1, 0.68), walnutMat);
+    const rightPost = new THREE.Mesh(postGeo, walnutMat);
     rightPost.position.set(4.16, -0.1, 0);
     rightPost.castShadow = true;
-    const basePlinth = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.55, 1.6), walnutMat);
+
+    const basePlinth = new THREE.Mesh(createBeveledBox(9.3, 0.54, 1.68, 0.12, 2), walnutMat);
     basePlinth.position.set(0, -3.45, 0);
     basePlinth.receiveShadow = true;
-    const topBar = new THREE.Mesh(new THREE.BoxGeometry(8.7, 0.24, 0.52), brassMat);
-    topBar.position.set(0, 3.38, 0);
-    scene.add(leftPost, rightPost, basePlinth, topBar);
+    const baseSubPlinth = new THREE.Mesh(createBeveledBox(9.7, 0.2, 2.0, 0.06, 2), walnutMat);
+    baseSubPlinth.position.set(0, -3.65, 0);
 
-    // 42 Socket Collars & Dark Wells
-    const wellGeo = new THREE.CylinderGeometry(0.43, 0.43, 0.06, 22);
+    const topBar = new THREE.Mesh(createBeveledBox(8.75, 0.24, 0.56, 0.08, 2), brassMat);
+    topBar.position.set(0, 3.38, 0);
+
+    const finialPts = [
+      new THREE.Vector2(0.01, 0),
+      new THREE.Vector2(0.24, 0),
+      new THREE.Vector2(0.18, 0.14),
+      new THREE.Vector2(0.24, 0.28),
+      new THREE.Vector2(0.08, 0.42),
+      new THREE.Vector2(0.01, 0.48),
+    ];
+    const finialGeo = new THREE.LatheGeometry(finialPts, 14);
+    for (const fx of [-4.16, 4.16]) {
+      const f = new THREE.Mesh(finialGeo, brassMat);
+      f.position.set(fx, 3.45, 0);
+      scene.add(f);
+    }
+
+    scene.add(leftPost, rightPost, basePlinth, baseSubPlinth, topBar);
+
+    const wellGeo = new THREE.CylinderGeometry(0.43, 0.43, 0.06, 24);
     wellGeo.rotateX(Math.PI * 0.5);
     const wellMat = new THREE.MeshStandardMaterial({ color: 0x0b0e15, roughness: 0.9 });
-    const collarGeo = new THREE.TorusGeometry(0.44, 0.045, 8, 24);
-    const collarMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.45 });
+    const collarGeo = new THREE.TorusGeometry(0.44, 0.048, 10, 26);
+    const collarMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.36, metalness: 0.52 });
 
     const wellsMesh = new THREE.InstancedMesh(wellGeo, wellMat, ROWS * COLS);
     const collarsMesh = new THREE.InstancedMesh(collarGeo, collarMat, ROWS * COLS);
@@ -275,19 +303,29 @@ export function FourLineBoard({ phase, runId, onGameOver }: FourLineBoardProps) 
     collarsMesh.instanceMatrix.needsUpdate = true;
     scene.add(wellsMesh, collarsMesh);
 
-    // Shared Disc Geometry & Materials
-    const discGeo = new THREE.CylinderGeometry(0.39, 0.39, 0.28, 24);
+    // Lathe-turned Concave Dished Checker Discs
+    const discPts = [
+      new THREE.Vector2(0.01, -0.1),
+      new THREE.Vector2(0.28, -0.1),
+      new THREE.Vector2(0.32, -0.14),
+      new THREE.Vector2(0.39, -0.13),
+      new THREE.Vector2(0.4, 0),
+      new THREE.Vector2(0.39, 0.13),
+      new THREE.Vector2(0.32, 0.14),
+      new THREE.Vector2(0.28, 0.1),
+      new THREE.Vector2(0.01, 0.1),
+    ];
+    const discGeo = new THREE.LatheGeometry(discPts, 28);
     discGeo.rotateX(Math.PI * 0.5);
-    const discRimGeo = new THREE.TorusGeometry(0.28, 0.045, 8, 22);
+    const discRimGeo = new THREE.TorusGeometry(0.29, 0.042, 8, 24);
     const winHaloGeo = new THREE.TorusGeometry(0.46, 0.055, 8, 24);
 
-    const ivoryMat = new THREE.MeshPhysicalMaterial({ color: 0xf8fafc, roughness: 0.24, clearcoat: 0.7, envMapIntensity: 0.5 });
-    const ivoryRimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.35, metalness: 0.2, envMapIntensity: 0.45 });
-    const amberMat = new THREE.MeshPhysicalMaterial({ color: 0xea580c, roughness: 0.24, clearcoat: 0.75, envMapIntensity: 0.4, emissive: 0x7c2d12, emissiveIntensity: 0.16 });
-    const amberRimMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.28, metalness: 0.4, envMapIntensity: 0.45 });
+    const ivoryMat = new THREE.MeshPhysicalMaterial({ color: 0xf8fafc, roughness: 0.2, clearcoat: 0.8, envMapIntensity: 0.5 });
+    const ivoryRimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.32, metalness: 0.24, envMapIntensity: 0.45 });
+    const amberMat = new THREE.MeshPhysicalMaterial({ color: 0xea580c, roughness: 0.2, clearcoat: 0.85, envMapIntensity: 0.4, emissive: 0x7c2d12, emissiveIntensity: 0.16 });
+    const amberRimMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.26, metalness: 0.45, envMapIntensity: 0.45 });
     const winHaloMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
 
-    // Hover Preview Disc & Target Slot Ghost
     const previewDisc = new THREE.Mesh(discGeo, ivoryMat);
     previewDisc.position.set(0, 3.85, 0.28);
     previewDisc.visible = false;
@@ -318,7 +356,7 @@ export function FourLineBoard({ phase, runId, onGameOver }: FourLineBoardProps) 
             const body = new THREE.Mesh(discGeo, val === 1 ? ivoryMat : amberMat);
             body.castShadow = true;
             const innerRim = new THREE.Mesh(discRimGeo, val === 1 ? ivoryRimMat : amberRimMat);
-            innerRim.position.z = 0.145;
+            innerRim.position.z = 0.14;
             const ring = new THREE.Mesh(winHaloGeo, winHaloMat);
             ring.position.z = 0.17;
             ring.visible = false;
@@ -343,7 +381,6 @@ export function FourLineBoard({ phase, runId, onGameOver }: FourLineBoardProps) 
         }
       }
 
-      // Hover preview state
       const hc = hoverColRef.current;
       if (hc !== null && !botThinkingRef.current && s.winner === 0 && !s.isDraw) {
         const avRow = getAvailableRow(s.board, hc);
@@ -398,7 +435,6 @@ export function FourLineBoard({ phase, runId, onGameOver }: FourLineBoardProps) 
 
     requestRenderRef.current = controller.requestRender;
 
-    // Direct 3D Board Raycasting for Pointer Column Selection
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
     const boardPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.28);
@@ -469,7 +505,6 @@ export function FourLineBoard({ phase, runId, onGameOver }: FourLineBoardProps) 
 
   return (
     <div className="w-full h-full bg-[#0D1016] flex flex-col items-center justify-center pt-16 pb-4 px-3 sm:p-6 overflow-y-auto touch-manipulation">
-      {/* Unified Perimeter Dock */}
       <div className="w-full max-w-[560px] mb-3 sm:mb-4 bg-[#151A23] border border-white/15 rounded-xl px-3.5 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
         <div className="flex items-center gap-3">
           <span
@@ -507,7 +542,6 @@ export function FourLineBoard({ phase, runId, onGameOver }: FourLineBoardProps) 
         </div>
       </div>
 
-      {/* Column Trigger Row */}
       <div className="w-full max-w-[560px] grid grid-cols-7 gap-1.5 sm:gap-2 px-2 sm:px-3 mb-2">
         {Array.from({ length: COLS }, (_, c) => {
           const valid = getAvailableRow(boardState.board, c) !== -1 && boardState.winner === 0 && !botThinking;
@@ -539,7 +573,6 @@ export function FourLineBoard({ phase, runId, onGameOver }: FourLineBoardProps) 
         })}
       </div>
 
-      {/* 3D Walnut & Obsidian Board */}
       <div
         data-testid="fourline-board"
         className="w-full max-w-[560px] aspect-[560/455] rounded-2xl overflow-hidden border border-white/10 bg-[#0D1016] shadow-2xl cursor-pointer"

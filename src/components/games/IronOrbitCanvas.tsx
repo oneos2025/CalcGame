@@ -9,6 +9,13 @@ import {
   stepIronOrbit,
 } from '../../games/iron-orbit/engine';
 import { soundEngine } from '../../utils/audio';
+import { getGamepadInput } from '../../utils/gamepad';
+import { createGridTileTexture } from '../../utils/threeMaterials';
+import {
+  createAirfoilWingGeometry,
+  createBeveledBox,
+  createSculptedBoulderGeometry,
+} from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 
@@ -42,44 +49,57 @@ function createInterceptorGroup(): { group: THREE.Group; flame: THREE.Mesh } {
 
   const hullMat = new THREE.MeshPhysicalMaterial({
     color: 0xf8fafc,
-    roughness: 0.25,
+    roughness: 0.2,
     metalness: 0.45,
-    clearcoat: 0.9,
+    clearcoat: 0.95,
   });
   const trimMat = new THREE.MeshStandardMaterial({
     color: 0xf59e0b,
-    roughness: 0.3,
-    metalness: 0.7,
+    roughness: 0.28,
+    metalness: 0.72,
     emissive: 0x78350f,
-    emissiveIntensity: 0.25,
+    emissiveIntensity: 0.28,
   });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.6 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.7 });
 
-  const body = new THREE.Mesh(new THREE.ConeGeometry(0.65, 2.2, 6), hullMat);
-  body.rotation.z = -Math.PI * 0.5;
+  // Sculpted LatheGeometry interceptor fuselage pointing along +X
+  const fusePts = [
+    new THREE.Vector2(0.0, -1.15),
+    new THREE.Vector2(0.45, -1.0),
+    new THREE.Vector2(0.56, -0.35),
+    new THREE.Vector2(0.44, 0.45),
+    new THREE.Vector2(0.22, 1.1),
+    new THREE.Vector2(0.0, 1.35),
+  ];
+  const bodyGeo = new THREE.LatheGeometry(fusePts, 18);
+  bodyGeo.rotateZ(-Math.PI * 0.5);
+  const body = new THREE.Mesh(bodyGeo, hullMat);
+  body.scale.set(1, 0.72, 1);
   body.position.y = 0.75;
   body.castShadow = true;
   group.add(body);
 
-  const wings = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.14, 2.35), hullMat);
-  wings.position.set(-0.25, 0.7, 0);
+  // Swept airfoil delta wings
+  const wingGeo = createAirfoilWingGeometry(2.7, 1.05, 0.36, 0.14, -0.48);
+  const wings = new THREE.Mesh(wingGeo, hullMat);
+  wings.position.set(-0.15, 0.72, 0);
   wings.castShadow = true;
   group.add(wings);
 
-  const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 10), trimMat);
-  canopy.scale.set(1.5, 0.75, 0.85);
+  const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.38, 16, 12), trimMat);
+  canopy.scale.set(1.55, 0.7, 0.8);
   canopy.position.set(0.15, 0.96, 0);
   group.add(canopy);
 
-  for (const zOff of [-1.05, 1.05]) {
-    const cannon = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.9, 8), darkMat);
+  for (const zOff of [-1.08, 1.08]) {
+    const cannon = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.95, 10), darkMat);
     cannon.rotation.z = Math.PI * 0.5;
-    cannon.position.set(0.2, 0.72, zOff);
+    cannon.position.set(0.22, 0.74, zOff);
     group.add(cannon);
   }
 
   const flame = new THREE.Mesh(
-    new THREE.ConeGeometry(0.28, 1.25, 8),
+    new THREE.ConeGeometry(0.28, 1.25, 12),
     new THREE.MeshBasicMaterial({ color: 0xf59e0b })
   );
   flame.rotation.z = Math.PI * 0.5;
@@ -99,21 +119,31 @@ function createEnemyGroup(kind: EnemyKind): {
   if (kind === 'swarmer') {
     const bodyMat = new THREE.MeshStandardMaterial({
       color: 0xf97316,
-      roughness: 0.35,
-      metalness: 0.4,
+      roughness: 0.3,
+      metalness: 0.45,
       emissive: 0x000000,
     });
-    const hull = new THREE.Mesh(new THREE.ConeGeometry(0.58, 1.75, 4), bodyMat);
-    hull.rotation.z = -Math.PI * 0.5;
+    const dartPts = [
+      new THREE.Vector2(0, -0.85),
+      new THREE.Vector2(0.48, -0.55),
+      new THREE.Vector2(0.34, 0.2),
+      new THREE.Vector2(0, 1.05),
+    ];
+    const hullGeo = new THREE.LatheGeometry(dartPts, 14);
+    hullGeo.rotateZ(-Math.PI * 0.5);
+    const hull = new THREE.Mesh(hullGeo, bodyMat);
+    hull.scale.set(1, 0.65, 1);
     hull.position.y = 0.7;
     hull.castShadow = true;
+
+    const finsGeo = createAirfoilWingGeometry(1.85, 0.65, 0.22, 0.1, -0.42);
     const fins = new THREE.Mesh(
-      new THREE.BoxGeometry(0.5, 0.12, 1.5),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.5 })
+      finsGeo,
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.65 })
     );
-    fins.position.set(-0.35, 0.7, 0);
-    const core = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfef3c7 }));
-    core.position.set(-0.1, 0.85, 0);
+    fins.position.set(-0.22, 0.7, 0);
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), new THREE.MeshBasicMaterial({ color: 0xfef3c7 }));
+    core.position.set(-0.08, 0.85, 0);
     group.add(hull, fins, core);
     return { group, bodyMat };
   }
@@ -121,18 +151,19 @@ function createEnemyGroup(kind: EnemyKind): {
   if (kind === 'orbiter') {
     const bodyMat = new THREE.MeshStandardMaterial({
       color: 0x0ea5e9,
-      roughness: 0.25,
-      metalness: 0.65,
+      roughness: 0.22,
+      metalness: 0.72,
       emissive: 0x000000,
     });
-    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.92, 0.45, 6), bodyMat);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.18, 12, 24), bodyMat);
+    ring.rotation.x = Math.PI * 0.5;
     ring.position.y = 0.75;
     ring.castShadow = true;
     const core = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.45, 0),
-      new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 0.8 })
+      new THREE.OctahedronGeometry(0.45, 1),
+      new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 0.9 })
     );
-    core.position.y = 0.95;
+    core.position.y = 0.88;
     const telegraphObj = new THREE.Mesh(
       new THREE.TorusGeometry(1.3, 0.08, 8, 24),
       new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
@@ -144,26 +175,43 @@ function createEnemyGroup(kind: EnemyKind): {
     return { group, bodyMat, telegraphObj };
   }
 
-  // Charger heavy crimson cruiser
+  // Charger heavy beveled crimson siege ram cruiser
   const bodyMat = new THREE.MeshStandardMaterial({
     color: 0xe11d48,
-    roughness: 0.35,
-    metalness: 0.55,
+    roughness: 0.3,
+    metalness: 0.6,
     emissive: 0x000000,
   });
-  const chassis = new THREE.Mesh(new THREE.OctahedronGeometry(1.05, 0), bodyMat);
-  chassis.scale.set(1.4, 0.55, 1.0);
+  const chassis = new THREE.Mesh(new THREE.IcosahedronGeometry(0.98, 1), bodyMat);
+  chassis.scale.set(1.42, 0.56, 1.04);
   chassis.position.y = 0.85;
   chassis.castShadow = true;
+
+  const ramShape = new THREE.Shape();
+  ramShape.moveTo(0, -0.78);
+  ramShape.lineTo(0.82, -0.45);
+  ramShape.lineTo(1.12, 0);
+  ramShape.lineTo(0.82, 0.45);
+  ramShape.lineTo(0, 0.78);
+  ramShape.closePath();
+  const prowGeo = new THREE.ExtrudeGeometry(ramShape, {
+    depth: 0.36,
+    bevelEnabled: true,
+    bevelThickness: 0.08,
+    bevelSize: 0.07,
+    bevelSegments: 2,
+  });
+  prowGeo.rotateX(Math.PI * 0.5);
+  prowGeo.translate(0.18, 1.02, 0);
   const prow = new THREE.Mesh(
-    new THREE.BoxGeometry(0.9, 0.4, 1.35),
-    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.7 })
+    prowGeo,
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.36, metalness: 0.78 })
   );
-  prow.position.set(0.45, 0.85, 0);
   const telegraphObj = new THREE.Mesh(
-    new THREE.BoxGeometry(20, 0.08, 0.14),
+    new THREE.CylinderGeometry(0.06, 0.06, 20, 8),
     new THREE.MeshBasicMaterial({ color: 0xfb7185, transparent: true, opacity: 0.8 })
   );
+  telegraphObj.rotation.z = Math.PI * 0.5;
   telegraphObj.position.set(10, 0.75, 0);
   telegraphObj.visible = false;
   group.add(chassis, prow, telegraphObj);
@@ -234,7 +282,7 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onGame
       fogFar: 130,
       exposure: 1.15,
     });
-    const { scene, renderer } = studio;
+    const { scene, renderer, maxAnisotropy } = studio;
 
     const camera = new THREE.PerspectiveCamera(
       46,
@@ -260,46 +308,53 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onGame
     keyLight.shadow.bias = -0.0005;
     scene.add(keyLight);
 
-    // Orbital Arena Deck + Rings + Asteroid Rim
+    // Textured beveled Orbital Arena Deck + Conduit Rings + Sculpted Asteroids
+    const deckTex = createGridTileTexture('#0d1422', '#1e2c45', '#f59e0b', maxAnisotropy, 16, 10);
     const deck = new THREE.Mesh(
-      new THREE.BoxGeometry(ARENA_WIDTH * S, 0.6, ARENA_HEIGHT * S),
-      new THREE.MeshStandardMaterial({ color: 0x0e1420, roughness: 0.78, metalness: 0.3 })
+      createBeveledBox(ARENA_WIDTH * S, 0.75, ARENA_HEIGHT * S, 0.25, 2),
+      new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.62, metalness: 0.35 })
     );
-    deck.position.y = -0.3;
+    deck.position.y = -0.37;
     deck.receiveShadow = true;
     scene.add(deck);
 
-    const gridHelper = new THREE.GridHelper(60, 24, 0x334155, 0x1e293b);
-    gridHelper.position.y = 0.02;
-    scene.add(gridHelper);
-
     const ringMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.28 });
     for (const rad of [12.5, 21]) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(rad - 0.12, rad, 48), ringMat);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(rad - 0.14, rad, 56), ringMat);
       ring.rotation.x = -Math.PI * 0.5;
       ring.position.y = 0.03;
       scene.add(ring);
     }
 
-    // Perimeter glowing rails
+    // Cylindrical glowing perimeter barrier tubes + beveled corner stanchions
     const railMat = new THREE.MeshStandardMaterial({
       color: 0xf59e0b,
       emissive: 0xd97706,
-      emissiveIntensity: 0.45,
-      roughness: 0.3,
-      metalness: 0.7,
+      emissiveIntensity: 0.55,
+      roughness: 0.28,
+      metalness: 0.75,
     });
     const halfW = ARENA_WIDTH * S * 0.5;
     const halfH = ARENA_HEIGHT * S * 0.5;
     for (const zSign of [-1, 1]) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(ARENA_WIDTH * S, 0.5, 0.35), railMat);
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, ARENA_WIDTH * S, 12), railMat);
+      bar.rotation.z = Math.PI * 0.5;
       bar.position.set(0, 0.25, zSign * halfH);
       scene.add(bar);
     }
     for (const xSign of [-1, 1]) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.5, ARENA_HEIGHT * S), railMat);
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, ARENA_HEIGHT * S, 12), railMat);
+      bar.rotation.x = Math.PI * 0.5;
       bar.position.set(xSign * halfW, 0.25, 0);
       scene.add(bar);
+    }
+    const postGeo = new THREE.CylinderGeometry(0.35, 0.45, 0.9, 12);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const post = new THREE.Mesh(postGeo, railMat);
+        post.position.set(sx * halfW, 0.42, sz * halfH);
+        scene.add(post);
+      }
     }
 
     // Starfield
@@ -314,10 +369,10 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onGame
     const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xcbd5e1, size: 0.45 }));
     scene.add(stars);
 
-    // Floating rim asteroids
+    // Floating sculpted craggy asteroid boulders around rim
     const asteroids = new THREE.InstancedMesh(
-      new THREE.DodecahedronGeometry(1.1, 0),
-      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9, metalness: 0.1 }),
+      createSculptedBoulderGeometry(1.15, 2, 7, { crag: 0.34 }),
+      new THREE.MeshStandardMaterial({ color: 0x3b485b, roughness: 0.88, metalness: 0.12 }),
       28
     );
     for (let i = 0; i < 28; i++) {
@@ -344,9 +399,9 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onGame
     reticle.position.y = 0.08;
     scene.add(reticle);
 
-    // Bullet & Particle InstancedMeshes
+    // Bullet & Smooth Spherical Particle InstancedMeshes
     const bulletMesh = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(0.32, 10, 8),
+      new THREE.SphereGeometry(0.32, 12, 10),
       new THREE.MeshBasicMaterial({ color: 0xffffff }),
       MAX_BULLETS
     );
@@ -354,7 +409,7 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onGame
     scene.add(bulletMesh);
 
     const sparkMesh = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.32, 0.32, 0.32),
+      new THREE.IcosahedronGeometry(0.18, 1),
       new THREE.MeshBasicMaterial({ color: 0xffffff }),
       MAX_SPARKS
     );
@@ -428,18 +483,35 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onGame
 
       if (phaseRef.current === 'playing' && !s.gameOver) {
         const keys = keysRef.current;
+        const gp = getGamepadInput();
         const kbMoveX = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
         const kbMoveY = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
-        const moveX = touchMoveRef.current.x !== 0 ? touchMoveRef.current.x : kbMoveX;
-        const moveY = touchMoveRef.current.y !== 0 ? touchMoveRef.current.y : kbMoveY;
+        const moveX =
+          touchMoveRef.current.x !== 0
+            ? touchMoveRef.current.x
+            : gp.connected && Math.abs(gp.lx) > 0.05
+            ? gp.lx
+            : kbMoveX;
+        const moveY =
+          touchMoveRef.current.y !== 0
+            ? touchMoveRef.current.y
+            : gp.connected && Math.abs(gp.ly) > 0.05
+            ? gp.ly
+            : kbMoveY;
 
         let aimX = mouseRef.current.worldX;
         let aimY = mouseRef.current.worldY;
-        let fireHeld = mouseRef.current.down || keys.has('j');
+        let fireHeld = mouseRef.current.down || keys.has('j') || (gp.connected && (gp.zr || gp.a));
 
         if (touchAimRef.current.active) {
           aimX = Math.max(0, Math.min(ARENA_WIDTH, s.player.x + touchAimRef.current.dx * 240));
           aimY = Math.max(0, Math.min(ARENA_HEIGHT, s.player.y + touchAimRef.current.dy * 240));
+          mouseRef.current.worldX = aimX;
+          mouseRef.current.worldY = aimY;
+          fireHeld = true;
+        } else if (gp.connected && Math.hypot(gp.rx, gp.ry) > 0.16) {
+          aimX = Math.max(0, Math.min(ARENA_WIDTH, s.player.x + gp.rx * 240));
+          aimY = Math.max(0, Math.min(ARENA_HEIGHT, s.player.y + gp.ry * 240));
           mouseRef.current.worldX = aimX;
           mouseRef.current.worldY = aimY;
           fireHeld = true;

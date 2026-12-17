@@ -10,6 +10,7 @@ import {
   stepPulseDash,
 } from '../../games/pulse-dash/engine';
 import { soundEngine } from '../../utils/audio';
+import { createAirfoilWingGeometry, createBeveledBox } from '../../utils/threePrimitives';
 import { createRoundedBoxShape, createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 
@@ -272,18 +273,20 @@ export function PulseDashCanvas({ phase, runId, touchControls, onGameOver }: Pul
     floorMesh.receiveShadow = true;
     scene.add(floorMesh);
 
-    // Ground Neon Rail Trim
+    // Ground Cylindrical Neon Conduit Rails
     const railMat = new THREE.MeshBasicMaterial({ color: stateRef.current.course.accentHex });
-    const frontRail = new THREE.Mesh(new THREE.BoxGeometry(360, 0.08, 0.08), railMat);
-    frontRail.position.set(140, 0.02, 2.4);
-    const backRail = new THREE.Mesh(new THREE.BoxGeometry(360, 0.08, 0.08), railMat);
-    backRail.position.set(140, 0.02, -2.4);
+    const railGeo = new THREE.CylinderGeometry(0.055, 0.055, 360, 8);
+    railGeo.rotateZ(Math.PI * 0.5);
+    const frontRail = new THREE.Mesh(railGeo, railMat);
+    frontRail.position.set(140, 0.03, 2.4);
+    const backRail = new THREE.Mesh(railGeo, railMat);
+    backRail.position.set(140, 0.03, -2.4);
     scene.add(frontRail, backRail);
 
-    // Beat-Synced Background Monoliths
+    // Beat-Synced Beveled Background Equalizer Monoliths
     const monolithMat = new THREE.MeshStandardMaterial({
       color: 0x0f172a,
-      roughness: 0.45,
+      roughness: 0.42,
       metalness: 0.55,
     });
     const monolithTrimMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
@@ -291,17 +294,19 @@ export function PulseDashCanvas({ phase, runId, touchControls, onGameOver }: Pul
     for (let i = 0; i < MONOLITH_COUNT; i++) {
       const g = new THREE.Group();
       const h = 8 + ((i * 5) % 10);
-      const body = new THREE.Mesh(new THREE.BoxGeometry(2.8, h, 2.8), monolithMat);
+      const body = new THREE.Mesh(createBeveledBox(2.8, h, 2.8, 0.24, 2), monolithMat);
       body.position.y = h * 0.5 - 2;
-      const band = new THREE.Mesh(new THREE.BoxGeometry(2.92, 0.2, 2.92), monolithTrimMat);
+      const band = new THREE.Mesh(createBeveledBox(2.96, 0.26, 2.96, 0.08, 2), monolithTrimMat);
       band.position.y = h - 2.6;
-      g.add(body, band);
+      const crown = new THREE.Mesh(createBeveledBox(1.85, 1.3, 1.85, 0.16, 2), monolithMat);
+      crown.position.y = h - 1.5;
+      g.add(body, band, crown);
       g.position.z = -12 - (i % 3) * 5;
       scene.add(g);
       monoliths.push({ group: g, baseIdx: i, baseH: h });
     }
 
-    // Player Composite 3D Cube + Ship Pod
+    // Player Composite 3D Cube + Sculpted Winged Plasma Shuttle
     const playerRoot = new THREE.Group();
     const playerScaleGroup = new THREE.Group();
     playerRoot.add(playerScaleGroup);
@@ -335,26 +340,44 @@ export function PulseDashCanvas({ phase, runId, touchControls, onGameOver }: Pul
     frontFace.position.z = 0.48;
     playerScaleGroup.add(frontFace);
 
-    // Ship sled (visible only in 'ship' mode)
+    // Sculpted Plasma Shuttle Sled (visible only in 'ship' mode)
     const shipPod = new THREE.Group();
-    const hullMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.28, metalness: 0.65 });
+    const hullMat = new THREE.MeshPhysicalMaterial({ color: 0xe2e8f0, roughness: 0.24, metalness: 0.68, clearcoat: 0.7 });
+    const wingMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3, metalness: 0.65 });
     const accentGlowMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
-    const podBase = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.34, 1.05), hullMat);
-    podBase.position.y = -0.35;
-    const podNose = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.65, 6), accentGlowMat);
-    podNose.rotation.z = -Math.PI * 0.5;
-    podNose.position.set(0.98, -0.32, 0);
-    const thruster = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.55, 8), accentGlowMat);
+    const podFuselageGeo = new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.01, -0.92),
+        new THREE.Vector2(0.28, -0.62),
+        new THREE.Vector2(0.38, -0.15),
+        new THREE.Vector2(0.32, 0.52),
+        new THREE.Vector2(0.14, 0.96),
+        new THREE.Vector2(0, 1.18),
+      ],
+      16
+    );
+    podFuselageGeo.rotateZ(-Math.PI * 0.5);
+    const podBody = new THREE.Mesh(podFuselageGeo, hullMat);
+    podBody.position.set(0.08, -0.36, 0);
+    podBody.scale.set(1, 0.78, 1.15);
+
+    const shuttleWings = new THREE.Mesh(createAirfoilWingGeometry(1.58, 0.72, 0.28, 0.12, -0.24), wingMat);
+    shuttleWings.position.set(-0.08, -0.38, 0);
+
+    const thrusterBell = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.28, 14), wingMat);
+    thrusterBell.rotation.z = Math.PI * 0.5;
+    thrusterBell.position.set(-0.92, -0.36, 0);
+    const thruster = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.52, 12), accentGlowMat);
     thruster.rotation.z = Math.PI * 0.5;
-    thruster.position.set(-0.98, -0.35, 0);
-    shipPod.add(podBase, podNose, thruster);
+    thruster.position.set(-1.18, -0.36, 0);
+    shipPod.add(podBody, shuttleWings, thrusterBell, thruster);
     shipPod.visible = false;
     playerScaleGroup.add(shipPod);
 
     scene.add(playerRoot);
 
-    // Instanced Particles Pool
-    const partGeo = new THREE.OctahedronGeometry(0.18, 0);
+    // Instanced Smooth Particles Pool
+    const partGeo = new THREE.IcosahedronGeometry(0.16, 1);
     const partMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const partMesh = new THREE.InstancedMesh(partGeo, partMat, MAX_PARTICLES);
     partMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -418,20 +441,21 @@ export function PulseDashCanvas({ phase, runId, touchControls, onGameOver }: Pul
       });
       const blockTrimMat = new THREE.MeshBasicMaterial({ color: accent });
 
-      // Blocks
+      // Beveled Platform Blocks
       for (const b of s.blocks) {
         const g = new THREE.Group();
-        const body = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, 1.55), blockMat);
+        const r = Math.min(0.11, b.w * 0.14, b.h * 0.14);
+        const body = new THREE.Mesh(createBeveledBox(b.w, b.h, 1.55, r, 2), blockMat);
         body.castShadow = true;
         body.receiveShadow = true;
-        const topTrim = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.04, 0.1, 1.6), blockTrimMat);
+        const topTrim = new THREE.Mesh(createBeveledBox(b.w + 0.04, 0.11, 1.6, 0.04, 1), blockTrimMat);
         topTrim.position.y = b.h * 0.5 - 0.03;
         g.add(body, topTrim);
         g.position.set(b.x + b.w * 0.5, b.y + b.h * 0.5, 0);
         courseGroup.add(g);
       }
 
-      // Faceted Crystal Spikes
+      // Faceted Crystal Spikes with chamfered octagonal collars
       const spikeGeo = new THREE.ConeGeometry(0.47, 1.0, 4);
       spikeGeo.rotateY(Math.PI * 0.25);
       const spikeMat = new THREE.MeshPhysicalMaterial({
@@ -442,7 +466,7 @@ export function PulseDashCanvas({ phase, runId, touchControls, onGameOver }: Pul
         metalness: 0.2,
         clearcoat: 0.9,
       });
-      const collarGeo = new THREE.BoxGeometry(0.92, 0.12, 1.0);
+      const collarGeo = new THREE.CylinderGeometry(0.44, 0.52, 0.14, 8);
       const collarMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.7 });
 
       for (const sp of s.spikes) {
@@ -533,11 +557,12 @@ export function PulseDashCanvas({ phase, runId, touchControls, onGameOver }: Pul
       // Monumental Finish Gate
       const finishGroup = new THREE.Group();
       const finMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
-      const leftPillar = new THREE.Mesh(new THREE.BoxGeometry(0.5, 9, 0.5), finMat);
+      const pillarGeo = new THREE.CylinderGeometry(0.26, 0.34, 9, 12);
+      const leftPillar = new THREE.Mesh(pillarGeo, finMat);
       leftPillar.position.set(0, 4.5, -2.0);
-      const rightPillar = new THREE.Mesh(new THREE.BoxGeometry(0.5, 9, 0.5), finMat);
+      const rightPillar = new THREE.Mesh(pillarGeo, finMat);
       rightPillar.position.set(0, 4.5, 2.0);
-      const header = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 4.6), finMat);
+      const header = new THREE.Mesh(createBeveledBox(0.64, 0.64, 4.7, 0.14, 2), finMat);
       header.position.set(0, 9.0, 0);
       const barrier = new THREE.Mesh(
         new THREE.PlaneGeometry(4.0, 8.6),

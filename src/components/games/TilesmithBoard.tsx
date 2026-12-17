@@ -9,6 +9,7 @@ import {
   undoTilesmithMove,
 } from '../../games/tilesmith/engine';
 import { soundEngine } from '../../utils/audio';
+import { createBeveledBox } from '../../utils/threePrimitives';
 import { createRoundedBoxShape, createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 
@@ -226,8 +227,28 @@ export function TilesmithBoard({ phase, runId, bestScore, onGameOver }: Tilesmit
     trayMesh.receiveShadow = true;
     scene.add(trayMesh);
 
-    // 16 Recessed Pocket Slots
-    const slotGeo = new THREE.BoxGeometry(1.86, 0.08, 1.86);
+    // Outer stepped warm walnut trim collar
+    const collarShape = createRoundedBoxShape(9.6, 9.6, 0.44);
+    const collarHole = createRoundedBoxShape(8.96, 8.96, 0.32);
+    collarShape.holes.push(collarHole);
+    const collarGeo = new THREE.ExtrudeGeometry(collarShape, {
+      depth: 0.36,
+      bevelEnabled: true,
+      bevelThickness: 0.06,
+      bevelSize: 0.06,
+      bevelSegments: 2,
+    });
+    collarGeo.rotateX(-Math.PI * 0.5);
+    const collarMesh = new THREE.Mesh(
+      collarGeo,
+      new THREE.MeshStandardMaterial({ color: 0x7e6f60, roughness: 0.65, metalness: 0.06, envMapIntensity: 0.25 })
+    );
+    collarMesh.position.y = -0.34;
+    collarMesh.receiveShadow = true;
+    scene.add(collarMesh);
+
+    // 16 Rounded Chamfered Recessed Pocket Slots
+    const slotGeo = createBeveledBox(1.86, 0.08, 1.86, 0.16, 2);
     const slotMat = new THREE.MeshStandardMaterial({ color: 0xb8aa9c, roughness: 0.88, metalness: 0.02, envMapIntensity: 0.18 });
     const slotsMesh = new THREE.InstancedMesh(slotGeo, slotMat, 16);
     slotsMesh.receiveShadow = true;

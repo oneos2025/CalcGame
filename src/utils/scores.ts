@@ -8,7 +8,28 @@ export type GameId =
   | 'serpent'
   | 'word-vault'
   | 'pulse-dash'
-  | 'grand-chess';
+  | 'grand-chess'
+  | 'sky-ace'
+  | 'dune-rally'
+  | 'tunnel-rush-3d'
+  | 'tank-bastion'
+  | 'voxel-tower'
+  | 'golf-links'
+  | 'billiards-club'
+  | 'bowling-alley'
+  | 'alpine-slalom'
+  | 'harbor-patrol'
+  | 'mech-arena'
+  | 'cube-cascade'
+  | 'marble-labyrinth'
+  | 'star-trench';
+
+export const TIME_TRIAL_GAMES: ReadonlySet<GameId> = new Set<GameId>([
+  'apex-circuit',
+  'dune-rally',
+  'alpine-slalom',
+  'harbor-patrol',
+]);
 
 export interface GameRecord {
   bestScore: number;
@@ -34,6 +55,20 @@ export function createEmptyRecords(): ArcadeRecords {
     'word-vault': { bestScore: 0, plays: 0, wins: 0, lastPlayedAt: null },
     'pulse-dash': { bestScore: 0, plays: 0, wins: 0, lastPlayedAt: null },
     'grand-chess': { bestScore: 0, plays: 0, wins: 0, lastPlayedAt: null },
+    'sky-ace': { bestScore: 0, plays: 0, wins: 0, lastPlayedAt: null },
+    'dune-rally': { bestScore: 0, bestTimeMs: null, plays: 0, wins: 0, lastPlayedAt: null },
+    'tunnel-rush-3d': { bestScore: 0, plays: 0, wins: 0, lastPlayedAt: null },
+    'tank-bastion': { bestScore: 0, plays: 0, wins: 0, lastPlayedAt: null },
+    'voxel-tower': { bestScore: 0, plays: 0, wins: 0, lastPlayedAt: null },
+    'golf-links': { bestScore: 0, plays: 0, wins: 0, lastPlayedAt: null },
+    'billiards-club': { bestScore: 0, plays: 0, wins: 0, lastPlayedAt: null },
+    'bowling-alley': { bestScore: 0, plays: 0, wins: 0, lastPlayedAt: null },
+    'alpine-slalom': { bestScore: 0, bestTimeMs: null, plays: 0, wins: 0, lastPlayedAt: null },
+    'harbor-patrol': { bestScore: 0, bestTimeMs: null, plays: 0, wins: 0, lastPlayedAt: null },
+    'mech-arena': { bestScore: 0, plays: 0, wins: 0, lastPlayedAt: null },
+    'cube-cascade': { bestScore: 0, plays: 0, wins: 0, lastPlayedAt: null },
+    'marble-labyrinth': { bestScore: 0, plays: 0, wins: 0, lastPlayedAt: null },
+    'star-trench': { bestScore: 0, plays: 0, wins: 0, lastPlayedAt: null },
   };
 }
 

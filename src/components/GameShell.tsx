@@ -16,7 +16,10 @@ import {
 import { GameMeta } from '../data/gamesCatalog';
 import { soundEngine } from '../utils/audio';
 import { sanitizePlayerName } from '../utils/cloudSync';
+import { useGamepadStatus } from '../utils/gamepad';
 import { useTouchControlsState } from '../utils/useTouchControls';
+import { ControllerModal } from './ControllerModal';
+import { GameCoverArt } from './GameCoverArt';
 import { GameSvgEmblem } from './GameSvgEmblem';
 import { LeaderboardModal } from './LeaderboardModal';
 
@@ -73,18 +76,31 @@ export function GameShell({
   const [outcome, setOutcome] = useState<(RunOutcome & { isNewBest: boolean; best: number }) | null>(null);
   const [titleImgError, setTitleImgError] = useState(false);
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
+  const [controllerModalOpen, setControllerModalOpen] = useState(false);
+  const gpSummary = useGamepadStatus();
 
   const supportsVirtualPad =
     game.id === 'apex-circuit' ||
     game.id === 'iron-orbit' ||
     game.id === 'cinder-leap' ||
     game.id === 'serpent' ||
-    game.id === 'pulse-dash';
+    game.id === 'pulse-dash' ||
+    game.id === 'sky-ace' ||
+    game.id === 'dune-rally' ||
+    game.id === 'tunnel-rush-3d' ||
+    game.id === 'tank-bastion' ||
+    game.id === 'alpine-slalom' ||
+    game.id === 'harbor-patrol' ||
+    game.id === 'mech-arena' ||
+    game.id === 'marble-labyrinth' ||
+    game.id === 'star-trench';
 
   const phaseRef = useRef<ShellPhase>(phase);
   phaseRef.current = phase;
   const leaderboardOpenRef = useRef(leaderboardOpen);
   leaderboardOpenRef.current = leaderboardOpen;
+  const controllerModalOpenRef = useRef(controllerModalOpen);
+  controllerModalOpenRef.current = controllerModalOpen;
   const authModalOpenRef = useRef(authModalOpen);
   authModalOpenRef.current = authModalOpen;
 
@@ -149,6 +165,13 @@ export function GameShell({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (authModalOpenRef.current) return;
+      if (controllerModalOpenRef.current) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setControllerModalOpen(false);
+        }
+        return;
+      }
       if (leaderboardOpenRef.current) {
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -303,13 +326,19 @@ export function GameShell({
         <div className="fixed inset-0 z-30 flex flex-col justify-between bg-[#0A0D13]">
           {/* Key-art backdrop */}
           <div className="absolute inset-0 pointer-events-none">
-            {!titleImgError && (
+            {game.image && !titleImgError ? (
               <img
                 src={game.image}
                 alt=""
                 referrerPolicy="no-referrer"
                 onError={() => setTitleImgError(true)}
                 className="w-full h-full object-cover opacity-55"
+              />
+            ) : (
+              <GameCoverArt
+                gameId={game.id}
+                accentHex={game.accentHex}
+                className="w-full h-full opacity-75"
               />
             )}
             <div className="absolute inset-0 bg-gradient-to-r from-[#0A0D13] via-[#0A0D13]/88 to-[#0A0D13]/35" />
@@ -342,6 +371,19 @@ export function GameShell({
               <span className="font-mono text-xs text-slate-300 tabular-nums mr-1">
                 {bestLabel ?? `Best ${bestScore.toLocaleString()}`}
               </span>
+
+              <button
+                type="button"
+                onClick={() => setControllerModalOpen(true)}
+                className={`px-3 py-2 min-h-[40px] bg-[#151A23]/95 hover:bg-[#1E2532] border rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
+                  gpSummary.connected
+                    ? 'border-emerald-400/40 text-emerald-300'
+                    : 'border-white/15 text-slate-300'
+                }`}
+              >
+                <Gamepad2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{gpSummary.connected ? 'Pro Controller' : 'Controller'}</span>
+              </button>
 
               <button
                 type="button"
@@ -399,8 +441,13 @@ export function GameShell({
             </div>
           </div>
 
-          <div className="relative z-10 px-6 sm:px-12 pb-6 text-xs sm:text-sm text-slate-400">
-            {game.controlsSummary}
+          <div className="relative z-10 px-6 sm:px-12 pb-6 text-xs sm:text-sm text-slate-400 flex flex-wrap items-center justify-between gap-2">
+            <span>{game.controlsSummary}</span>
+            {gpSummary.connected && (
+              <span className="text-emerald-300 font-medium">
+                {gpSummary.isSwitchPro ? 'Switch Pro USB Active' : 'USB Controller Active'} · A Start · + Pause
+              </span>
+            )}
           </div>
         </div>
       )}
@@ -442,6 +489,14 @@ export function GameShell({
               >
                 <Trophy className="w-4 h-4" aria-hidden="true" />
                 <span>Leaderboard &amp; Account</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setControllerModalOpen(true)}
+                className="w-full py-3 px-4 min-h-[44px] bg-[#1E2532] hover:bg-[#273041] text-slate-200 text-sm font-semibold rounded-lg transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Gamepad2 className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+                <span>Controller Mapping</span>
               </button>
               {onOpenHub && (
                 <button
@@ -567,6 +622,11 @@ export function GameShell({
         onSignIn={onSignIn}
         onSignOut={onSignOut}
         authBusy={authBusy}
+      />
+
+      <ControllerModal
+        open={controllerModalOpen}
+        onClose={() => setControllerModalOpen(false)}
       />
     </div>
   );

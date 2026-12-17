@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { AuthModal } from './components/AuthModal';
 import { CalculatorView } from './components/CalculatorView';
@@ -23,6 +23,7 @@ import {
   syncGameOutcomeToCloud,
   syncUserProgressOnLogin,
 } from './utils/cloudSync';
+import { retainGamepadBridge } from './utils/gamepad';
 import {
   ArcadeRecords,
   clearArcadeRecords,
@@ -30,7 +31,23 @@ import {
   loadArcadeRecords,
   recordGameOutcome,
   saveArcadeRecords,
+  TIME_TRIAL_GAMES,
 } from './utils/scores';
+
+const SkyAce3D = lazy(() => import('./components/games/SkyAce3D').then((m) => ({ default: m.SkyAce3D })));
+const DuneRally3D = lazy(() => import('./components/games/DuneRally3D').then((m) => ({ default: m.DuneRally3D })));
+const VortexCore3D = lazy(() => import('./components/games/VortexCore3D').then((m) => ({ default: m.VortexCore3D })));
+const BastionArmor3D = lazy(() => import('./components/games/BastionArmor3D').then((m) => ({ default: m.BastionArmor3D })));
+const CitadelSiege3D = lazy(() => import('./components/games/CitadelSiege3D').then((m) => ({ default: m.CitadelSiege3D })));
+const FairwayLinks3D = lazy(() => import('./components/games/FairwayLinks3D').then((m) => ({ default: m.FairwayLinks3D })));
+const BilliardsClub3D = lazy(() => import('./components/games/BilliardsClub3D').then((m) => ({ default: m.BilliardsClub3D })));
+const BowlingAlley3D = lazy(() => import('./components/games/BowlingAlley3D').then((m) => ({ default: m.BowlingAlley3D })));
+const GlacierDownhill3D = lazy(() => import('./components/games/GlacierDownhill3D').then((m) => ({ default: m.GlacierDownhill3D })));
+const CrimsonWake3D = lazy(() => import('./components/games/CrimsonWake3D').then((m) => ({ default: m.CrimsonWake3D })));
+const MechArena3D = lazy(() => import('./components/games/MechArena3D').then((m) => ({ default: m.MechArena3D })));
+const HexaStack3D = lazy(() => import('./components/games/HexaStack3D').then((m) => ({ default: m.HexaStack3D })));
+const ChronoMarble3D = lazy(() => import('./components/games/ChronoMarble3D').then((m) => ({ default: m.ChronoMarble3D })));
+const NovaTrench3D = lazy(() => import('./components/games/NovaTrench3D').then((m) => ({ default: m.NovaTrench3D })));
 
 interface ActiveSession {
   gameId: GameId;
@@ -61,7 +78,7 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (nextUser) => {
+    const unsubAuth = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       if (nextUser) {
         void syncUserProgressOnLogin(nextUser, loadArcadeRecords())
@@ -74,7 +91,11 @@ export default function App() {
           });
       }
     });
-    return unsub;
+    const releaseGamepad = retainGamepadBridge();
+    return () => {
+      unsubAuth();
+      releaseGamepad();
+    };
   }, []);
 
   const handleOpenSignIn = useCallback(async () => {
@@ -141,7 +162,7 @@ export default function App() {
   const activeRecord = activeGame ? records[activeGame.id] : null;
   const bestScore = activeRecord ? activeRecord.bestScore : 0;
   const bestLabel =
-    activeGame?.id === 'apex-circuit' && activeRecord
+    activeGame && TIME_TRIAL_GAMES.has(activeGame.id) && activeRecord
       ? activeRecord.bestTimeMs
         ? `Best ${formatRaceTime(activeRecord.bestTimeMs / 1000)}`
         : 'No Time'
@@ -164,6 +185,11 @@ export default function App() {
           onExit={handleExitToCalculator}
           onOpenHub={handleOpenGameHub}
           renderGame={({ phase, runId, touchControls, onGameOver }: { phase: 'title' | 'playing' | 'paused' | 'gameover'; runId: number; touchControls: boolean; onGameOver: (outcome: RunOutcome) => void }) => {
+            const lazyFallback = (
+              <div className="w-full h-full flex items-center justify-center bg-[#0A0D13] text-xs font-medium text-slate-400">
+                Loading 3D engine...
+              </div>
+            );
             switch (activeGame.id) {
               case 'iron-orbit':
                 return <IronOrbitCanvas phase={phase} runId={runId} touchControls={touchControls} onGameOver={onGameOver} />;
@@ -199,6 +225,90 @@ export default function App() {
                     onRequestSignIn={handleOpenSignIn}
                   />
                 );
+              case 'sky-ace':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <SkyAce3D phase={phase} runId={runId} touchControls={touchControls} onGameOver={onGameOver} />
+                  </Suspense>
+                );
+              case 'dune-rally':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <DuneRally3D phase={phase} runId={runId} touchControls={touchControls} onGameOver={onGameOver} />
+                  </Suspense>
+                );
+              case 'tunnel-rush-3d':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <VortexCore3D phase={phase} runId={runId} touchControls={touchControls} onGameOver={onGameOver} />
+                  </Suspense>
+                );
+              case 'tank-bastion':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <BastionArmor3D phase={phase} runId={runId} touchControls={touchControls} onGameOver={onGameOver} />
+                  </Suspense>
+                );
+              case 'voxel-tower':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <CitadelSiege3D phase={phase} runId={runId} onGameOver={onGameOver} />
+                  </Suspense>
+                );
+              case 'golf-links':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <FairwayLinks3D phase={phase} runId={runId} onGameOver={onGameOver} />
+                  </Suspense>
+                );
+              case 'billiards-club':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <BilliardsClub3D phase={phase} runId={runId} onGameOver={onGameOver} />
+                  </Suspense>
+                );
+              case 'bowling-alley':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <BowlingAlley3D phase={phase} runId={runId} onGameOver={onGameOver} />
+                  </Suspense>
+                );
+              case 'alpine-slalom':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <GlacierDownhill3D phase={phase} runId={runId} touchControls={touchControls} onGameOver={onGameOver} />
+                  </Suspense>
+                );
+              case 'harbor-patrol':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <CrimsonWake3D phase={phase} runId={runId} touchControls={touchControls} onGameOver={onGameOver} />
+                  </Suspense>
+                );
+              case 'mech-arena':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <MechArena3D phase={phase} runId={runId} touchControls={touchControls} onGameOver={onGameOver} />
+                  </Suspense>
+                );
+              case 'cube-cascade':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <HexaStack3D phase={phase} runId={runId} onGameOver={onGameOver} />
+                  </Suspense>
+                );
+              case 'marble-labyrinth':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <ChronoMarble3D phase={phase} runId={runId} touchControls={touchControls} onGameOver={onGameOver} />
+                  </Suspense>
+                );
+              case 'star-trench':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <NovaTrench3D phase={phase} runId={runId} touchControls={touchControls} onGameOver={onGameOver} />
+                  </Suspense>
+                );
             }
           }}
         />
@@ -215,15 +325,8 @@ export default function App() {
         />
       ) : (
         <CalculatorView
-          records={records}
-          user={user}
-          authBusy={authBusy}
           authModalOpen={authModalOpen}
-          onSignIn={handleOpenSignIn}
-          onSignOut={handleSignOut}
-          onLaunchGame={handleLaunchGame}
           onOpenGameHub={handleOpenGameHub}
-          onResetRecords={handleResetRecords}
         />
       )}
 

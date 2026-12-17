@@ -20,6 +20,7 @@ import {
   WORLD_WIDTH,
 } from '../../games/apex-circuit/engine';
 import { soundEngine } from '../../utils/audio';
+import { getGamepadInput } from '../../utils/gamepad';
 import { createContactShadowTexture, createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 import {
@@ -1006,13 +1007,16 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onGa
       if (phaseRef.current === 'playing' && !s.finished) {
         const keys = keysRef.current;
         const touch = touchInputRef.current;
-        isBrakingInput = keys.has('s') || keys.has('arrowdown') || touch.brake;
+        const gp = getGamepadInput();
+        isBrakingInput =
+          keys.has('s') || keys.has('arrowdown') || touch.brake || (gp.connected && (gp.zl || gp.ly > 0.45));
         const ev = stepApexCircuit(s, dt, {
-          throttle: keys.has('w') || keys.has('arrowup') || touch.gas || touch.boost,
+          throttle:
+            keys.has('w') || keys.has('arrowup') || touch.gas || touch.boost || (gp.connected && (gp.zr || gp.ly < -0.45)),
           brake: isBrakingInput,
-          steerLeft: keys.has('a') || keys.has('arrowleft') || touch.left,
-          steerRight: keys.has('d') || keys.has('arrowright') || touch.right,
-          boost: keys.has(' ') || keys.has('shift') || touch.boost,
+          steerLeft: keys.has('a') || keys.has('arrowleft') || touch.left || (gp.connected && gp.lx < -0.25),
+          steerRight: keys.has('d') || keys.has('arrowright') || touch.right || (gp.connected && gp.lx > 0.25),
+          boost: keys.has(' ') || keys.has('shift') || touch.boost || (gp.connected && (gp.a || gp.b)),
         });
 
         if (ev.boostPadHit && padSoundCooldown <= 0) {

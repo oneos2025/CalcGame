@@ -197,7 +197,21 @@
             "serpent",
             "word-vault",
             "pulse-dash",
-            "grand-chess"
+            "grand-chess",
+            "sky-ace",
+            "dune-rally",
+            "tunnel-rush-3d",
+            "tank-bastion",
+            "voxel-tower",
+            "golf-links",
+            "billiards-club",
+            "bowling-alley",
+            "alpine-slalom",
+            "harbor-patrol",
+            "mech-arena",
+            "cube-cascade",
+            "marble-labyrinth",
+            "star-trench"
           ]
         },
         "uid": {
@@ -264,7 +278,7 @@
       "schema": {
         "$ref": "#/entities/UserProgress"
       },
-      "description": "Private owner-only cloud save storing cumulative scores, best times, and session stats across all 10 games."
+      "description": "Private owner-only cloud save storing cumulative scores, best times, and session stats across all 24 games."
     },
     "/leaderboard_entries/{entryId}": {
       "schema": {

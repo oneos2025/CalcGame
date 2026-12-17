@@ -15,13 +15,12 @@ import {
   getDocs,
   limit,
   query,
+  runTransaction,
   serverTimestamp,
-  setDoc,
-  updateDoc,
   where,
 } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
-import { ArcadeRecords, createEmptyRecords, GameId, GameRecord } from './scores';
+import { ArcadeRecords, createEmptyRecords, GameId, GameRecord, TIME_TRIAL_GAMES } from './scores';
 
 export interface LeaderboardRow {
   entryId: string;
@@ -45,6 +44,20 @@ const ALL_GAME_IDS: GameId[] = [
   'word-vault',
   'pulse-dash',
   'grand-chess',
+  'sky-ace',
+  'dune-rally',
+  'tunnel-rush-3d',
+  'tank-bastion',
+  'voxel-tower',
+  'golf-links',
+  'billiards-club',
+  'bowling-alley',
+  'alpine-slalom',
+  'harbor-patrol',
+  'mech-arena',
+  'cube-cascade',
+  'marble-labyrinth',
+  'star-trench',
 ];
 
 export function sanitizePlayerName(user: User | null): string {
@@ -117,7 +130,8 @@ export async function signOutAccount(): Promise<void> {
 
 function clampInt(n: unknown, max: number): number {
   const v = typeof n === 'number' && Number.isFinite(n) ? Math.round(n) : 0;
-  return Math.max(0, Math.min(max, v));
+  const clamped = Math.max(0, Math.min(max, v));
+  return clamped === 0 ? 0 : clamped;
 }
 
 function toFirestoreRecords(records: ArcadeRecords): Record<
@@ -185,47 +199,75 @@ export function mergeArcadeRecords(local: ArcadeRecords, remote: ArcadeRecords):
   return merged;
 }
 
-async function upsertUserProgressDoc(
-  user: User,
-  records: ArcadeRecords,
-  knownExists?: boolean
-): Promise<void> {
-  const path = `user_progress/${user.uid}`;
-  const ref = doc(db, 'user_progress', user.uid);
-  const fsRecords = toFirestoreRecords(records);
+// Serialize per-uid sync mutations to avoid concurrent auth/gameplay read-then-write races
+const userSyncQueues = new Map<string, Promise<unknown>>();
+
+function enqueueUserSync<T>(uid: string, task: () => Promise<T>): Promise<T> {
+  const prev = userSyncQueues.get(uid) ?? Promise.resolve();
+  const next = prev.catch(() => {}).then(task);
+  const cleanup = next.catch(() => {});
+  userSyncQueues.set(uid, cleanup);
+  return next;
+}
+
+function summarizeTotals(
+  fsRecords: Record<GameId, { plays: number; wins: number }>
+): { totalPlays: number; totalWins: number } {
   let totalPlays = 0;
   let totalWins = 0;
   for (const id of ALL_GAME_IDS) {
     totalPlays += fsRecords[id].plays;
     totalWins += fsRecords[id].wins;
   }
+  return {
+    totalPlays: clampInt(totalPlays, 1_000_000),
+    totalWins: clampInt(totalWins, 1_000_000),
+  };
+}
+
+async function upsertUserProgressDoc(
+  user: User,
+  localRecords: ArcadeRecords
+): Promise<ArcadeRecords> {
+  const path = `user_progress/${user.uid}`;
+  const ref = doc(db, 'user_progress', user.uid);
 
   try {
-    let exists = knownExists;
-    if (exists === undefined) {
-      const snap = await getDoc(ref);
-      exists = snap.exists();
-    }
+    return await runTransaction(db, async (tx) => {
+      if (auth.currentUser?.uid !== user.uid) {
+        return localRecords;
+      }
 
-    if (exists) {
-      await updateDoc(ref, {
-        displayName: sanitizePlayerName(user),
-        totalPlays,
-        totalWins,
-        records: fsRecords,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(ref, {
-        uid: user.uid,
-        displayName: sanitizePlayerName(user),
-        totalPlays,
-        totalWins,
-        records: fsRecords,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
+      const snap = await tx.get(ref);
+      const remoteRecords = snap.exists()
+        ? fromFirestoreRecords((snap.data() as { records?: Record<string, Partial<GameRecord>> }).records)
+        : createEmptyRecords();
+      const merged = mergeArcadeRecords(localRecords, remoteRecords);
+      const fsRecords = toFirestoreRecords(merged);
+      const { totalPlays, totalWins } = summarizeTotals(fsRecords);
+      const displayName = sanitizePlayerName(auth.currentUser ?? user);
+
+      if (snap.exists()) {
+        tx.update(ref, {
+          displayName,
+          totalPlays,
+          totalWins,
+          records: fsRecords,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        tx.set(ref, {
+          uid: user.uid,
+          displayName,
+          totalPlays,
+          totalWins,
+          records: fsRecords,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      return merged;
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
@@ -244,27 +286,32 @@ async function upsertLeaderboardEntryDoc(
   const ref = doc(db, 'leaderboard_entries', entryId);
 
   try {
-    const snap = await getDoc(ref);
-    const payload = {
-      playerName: sanitizePlayerName(user),
-      bestScore: clampInt(rec.bestScore, 100_000_000),
-      bestTimeMs: clampInt(rec.bestTimeMs ?? 0, 36_000_000),
-      plays: clampInt(rec.plays, 100_000),
-      wins: clampInt(rec.wins, 100_000),
-      updatedAt: serverTimestamp(),
-    };
+    await runTransaction(db, async (tx) => {
+      if (auth.currentUser?.uid !== user.uid) {
+        return;
+      }
+      const snap = await tx.get(ref);
+      const payload = {
+        playerName: sanitizePlayerName(auth.currentUser ?? user),
+        bestScore: clampInt(rec.bestScore, 100_000_000),
+        bestTimeMs: clampInt(rec.bestTimeMs ?? 0, 36_000_000),
+        plays: clampInt(rec.plays, 100_000),
+        wins: clampInt(rec.wins, 100_000),
+        updatedAt: serverTimestamp(),
+      };
 
-    if (snap.exists()) {
-      await updateDoc(ref, payload);
-    } else {
-      await setDoc(ref, {
-        entryId,
-        gameId,
-        uid: user.uid,
-        ...payload,
-        createdAt: serverTimestamp(),
-      });
-    }
+      if (snap.exists()) {
+        tx.update(ref, payload);
+      } else {
+        tx.set(ref, {
+          entryId,
+          gameId,
+          uid: user.uid,
+          ...payload,
+          createdAt: serverTimestamp(),
+        });
+      }
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
@@ -274,31 +321,16 @@ export async function syncUserProgressOnLogin(
   user: User,
   localRecords: ArcadeRecords
 ): Promise<ArcadeRecords> {
-  const path = `user_progress/${user.uid}`;
-  const ref = doc(db, 'user_progress', user.uid);
-  let remoteExists = false;
-  let remoteRecords = createEmptyRecords();
+  return enqueueUserSync(user.uid, async () => {
+    const merged = await upsertUserProgressDoc(user, localRecords);
 
-  try {
-    const snap = await getDoc(ref);
-    if (snap.exists()) {
-      remoteExists = true;
-      const data = snap.data() as { records?: Record<string, Partial<GameRecord>> };
-      remoteRecords = fromFirestoreRecords(data.records);
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, path);
-  }
+    // Publish any existing non-zero game stats to the global leaderboard
+    await Promise.all(
+      ALL_GAME_IDS.map((id) => upsertLeaderboardEntryDoc(user, id, merged[id]))
+    );
 
-  const merged = mergeArcadeRecords(localRecords, remoteRecords);
-  await upsertUserProgressDoc(user, merged, remoteExists);
-
-  // Publish any existing non-zero game stats to the global leaderboard
-  await Promise.all(
-    ALL_GAME_IDS.map((id) => upsertLeaderboardEntryDoc(user, id, merged[id]))
-  );
-
-  return merged;
+    return merged;
+  });
 }
 
 export async function syncGameOutcomeToCloud(
@@ -306,37 +338,39 @@ export async function syncGameOutcomeToCloud(
   gameId: GameId,
   records: ArcadeRecords
 ): Promise<void> {
-  await Promise.all([
-    upsertUserProgressDoc(user, records),
-    upsertLeaderboardEntryDoc(user, gameId, records[gameId]),
-  ]);
+  return enqueueUserSync(user.uid, async () => {
+    const merged = await upsertUserProgressDoc(user, records);
+    await upsertLeaderboardEntryDoc(user, gameId, merged[gameId]);
+  });
 }
 
 export async function resetUserCloudProgress(user: User): Promise<void> {
-  const progressRef = doc(db, 'user_progress', user.uid);
-  try {
-    const snap = await getDoc(progressRef);
-    if (snap.exists()) {
-      await deleteDoc(progressRef);
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `user_progress/${user.uid}`);
-  }
-
-  await Promise.all(
-    ALL_GAME_IDS.map(async (gid) => {
-      const entryId = `${gid}__${user.uid}`;
-      const entryRef = doc(db, 'leaderboard_entries', entryId);
-      try {
-        const snap = await getDoc(entryRef);
-        if (snap.exists()) {
-          await deleteDoc(entryRef);
-        }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `leaderboard_entries/${entryId}`);
+  return enqueueUserSync(user.uid, async () => {
+    const progressRef = doc(db, 'user_progress', user.uid);
+    try {
+      const snap = await getDoc(progressRef);
+      if (snap.exists()) {
+        await deleteDoc(progressRef);
       }
-    })
-  );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `user_progress/${user.uid}`);
+    }
+
+    await Promise.all(
+      ALL_GAME_IDS.map(async (gid) => {
+        const entryId = `${gid}__${user.uid}`;
+        const entryRef = doc(db, 'leaderboard_entries', entryId);
+        try {
+          const snap = await getDoc(entryRef);
+          if (snap.exists()) {
+            await deleteDoc(entryRef);
+          }
+        } catch (err) {
+          handleFirestoreError(err, OperationType.DELETE, `leaderboard_entries/${entryId}`);
+        }
+      })
+    );
+  });
 }
 
 export async function fetchLeaderboardForGame(gameId: GameId): Promise<LeaderboardRow[]> {
@@ -351,7 +385,7 @@ export async function fetchLeaderboardForGame(gameId: GameId): Promise<Leaderboa
     const rows: LeaderboardRow[] = snap.docs.map((d) => d.data() as LeaderboardRow);
 
     rows.sort((a, b) => {
-      if (gameId === 'apex-circuit') {
+      if (TIME_TRIAL_GAMES.has(gameId)) {
         const aHasTime = a.bestTimeMs > 0;
         const bHasTime = b.bestTimeMs > 0;
         if (aHasTime && bHasTime && a.bestTimeMs !== b.bestTimeMs) {

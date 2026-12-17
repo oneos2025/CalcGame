@@ -9,6 +9,17 @@
     <meta property="og:description" content="Precision standard and scientific calculator with running calculation tape and memory registers." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('pavilion_theme_v1');
+          var dark =
+            saved === 'dark' ||
+            (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) document.documentElement.classList.add('dark');
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -16,9 +27,8 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-[#EEF0F4] text-[#181B20] antialiased selection:bg-orange-200 selection:text-stone-900">
+  <body class="bg-[#EEF0F4] text-[#181B20] dark:bg-[#0A0D13] dark:text-[#F3F4F6] antialiased selection:bg-orange-200 selection:text-stone-900">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

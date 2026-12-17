@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { ArrowUpRight, BookOpen, RotateCcw, Search, X } from 'lucide-react';
+import { ArrowUpRight, RotateCcw, Search, X } from 'lucide-react';
 import { GAMES_CATALOG, GameCategory, GameMeta } from '../data/gamesCatalog';
 import { ArcadeRecords, GameId } from '../utils/scores';
+import { GameCoverArt } from './GameCoverArt';
 
 interface PortalViewProps {
   records: ArcadeRecords;
@@ -37,30 +38,37 @@ const PLATE_CAPTION: Record<GameId, string> = {
   'word-vault': 'Plate VIII — Five-letter lexical deduction matrix.',
   'pulse-dash': 'Plate IX — Synchronous velocity traversal across polyhedral hazard courses.',
   'grand-chess': 'Plate X — Staunton timber and brass tournament board with networked state.',
+  'sky-ace': 'Plate XI — Twin-boom aviation dogfight telemetry across volcanic archipelago.',
+  'dune-rally': 'Plate XII — Desert off-road suspension rally across sweeping red canyon dunes.',
+  'tunnel-rush-3d': 'Plate XIII — High-velocity cylindrical hyper-core phase alignment study.',
+  'tank-bastion': 'Plate XIV — Heavy armored turret trajectory and destructible fortress ballistics.',
+  'voxel-tower': 'Plate XV — Tactile bastion turret defense across dual-lane terraced citadel.',
+  'golf-links': 'Plate XVI — Elevated fairway putting and drive arc mechanics over timbered greens.',
+  'billiards-club': 'Plate XVII — Eight-ball felt conservation of momentum and English cushion bank study.',
+  'bowling-alley': 'Plate XVIII — Ten-pin hardwood lane rotation and rigid-body scatter physics.',
+  'alpine-slalom': 'Plate XIX — Giant slalom edge carving down pine-lined glacier switchbacks.',
+  'harbor-patrol': 'Plate XX — Naval hydrofoil wake patrol through floating coastal buoy slalom.',
+  'mech-arena': 'Plate XXI — Articulated heavy bipedal combat chassis arena escalation.',
+  'cube-cascade': 'Plate XXII — Three-dimensional falling polycube elevation and planar clearing.',
+  'marble-labyrinth': 'Plate XXIII — Gimbaled hardwood labyrinth balancing torque and pitfall inertia.',
+  'star-trench': 'Plate XXIV — Orbital trench interceptor gauntlet with deflector turret fire.',
 };
 
 function ResilientPlate({
   src,
   alt,
+  gameId,
   className = '',
-  fallbackTitle,
 }: {
   src: string;
   alt: string;
+  gameId: GameId;
   className?: string;
-  fallbackTitle: string;
 }) {
   const [failed, setFailed] = useState(false);
 
-  if (failed) {
-    return (
-      <div
-        className={`flex flex-col items-center justify-center bg-[#F2EFE8] text-stone-500 border border-stone-200 ${className}`}
-      >
-        <BookOpen className="w-7 h-7 mb-2 text-stone-600" aria-hidden="true" />
-        <span className="text-sm font-serif text-stone-800">{fallbackTitle}</span>
-      </div>
-    );
+  if (!src || failed) {
+    return <GameCoverArt gameId={gameId} className={className} />;
   }
 
   return (
@@ -207,7 +215,7 @@ export function PortalView({ records, onLaunchGame, onResetRecords }: PortalView
                 <ResilientPlate
                   src={leadStudy.image}
                   alt="Overhead studio view of brushed brass and anodized charcoal sliding square tiles in a walnut tray"
-                  fallbackTitle={leadStudy.title}
+                  gameId={leadStudy.id}
                   className="w-full h-full lg:h-full object-cover"
                 />
               </div>
@@ -323,7 +331,7 @@ export function PortalView({ records, onLaunchGame, onResetRecords }: PortalView
                       <ResilientPlate
                         src={item.image}
                         alt={`${item.title} archival plate`}
-                        fallbackTitle={item.title}
+                        gameId={item.id}
                         className="w-full h-full object-cover saturate-[0.85] transition-transform duration-300 group-hover:scale-[1.015]"
                       />
                     </div>

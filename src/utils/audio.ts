@@ -6,6 +6,7 @@ export type SoundEffect =
   | 'kill'
   | 'hurt'
   | 'pickup'
+  | 'collect'
   | 'jump'
   | 'land'
   | 'slide'
@@ -115,6 +116,7 @@ class SoundEngine {
         playTone(170, 62, 0.22, 'sawtooth', 0.11);
         break;
       case 'pickup':
+      case 'collect':
         playTone(520, 880, 0.1, 'sine', 0.07);
         playTone(780, 1180, 0.11, 'sine', 0.06, 0.06);
         break;

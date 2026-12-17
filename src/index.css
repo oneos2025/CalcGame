@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "DM Sans", ui-sans-serif, system-ui, sans-serif;
@@ -11,8 +12,15 @@
     font-family: var(--font-sans);
     background-color: #EEF0F4;
     color: #181B20;
+    color-scheme: light;
     overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  html.dark {
+    background-color: #0A0D13;
+    color: #F3F4F6;
+    color-scheme: dark;
   }
 
   .tabular-nums {

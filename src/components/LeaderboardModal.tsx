@@ -4,7 +4,8 @@ import { CloudCheck, LogIn, LogOut, RefreshCw, Trophy, X } from 'lucide-react';
 import { GAMES_CATALOG } from '../data/gamesCatalog';
 import { formatRaceTime } from '../games/apex-circuit/engine';
 import { fetchLeaderboardForGame, LeaderboardRow, sanitizePlayerName } from '../utils/cloudSync';
-import { GameId } from '../utils/scores';
+import { GameId, TIME_TRIAL_GAMES } from '../utils/scores';
+import { useTheme } from '../utils/theme';
 
 interface LeaderboardContentProps {
   user: User | null;
@@ -25,8 +26,10 @@ export function LeaderboardContent({
   onSignOut,
   authBusy = false,
   compact = false,
-  darkTheme = false,
+  darkTheme,
 }: LeaderboardContentProps) {
+  const { isDark } = useTheme();
+  const useDark = darkTheme ?? isDark;
   const [rows, setRows] = useState<LeaderboardRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -53,14 +56,14 @@ export function LeaderboardContent({
     void loadRows();
   }, [loadRows]);
 
-  const cardBg = darkTheme
+  const cardBg = useDark
     ? 'bg-[#0E1219] border-white/10 text-slate-100'
     : 'bg-[#F6F8FB] border-[#DCE0E8] text-slate-900';
-  const mutedText = darkTheme ? 'text-slate-400' : 'text-slate-500';
-  const selectCls = darkTheme
+  const mutedText = useDark ? 'text-slate-400' : 'text-slate-500';
+  const selectCls = useDark
     ? 'bg-[#0E1219] border-white/15 text-white'
     : 'bg-white border-[#CFD4DF] text-slate-900';
-  const rowHover = darkTheme ? 'border-white/8 hover:bg-white/5' : 'border-[#E5E8EE] hover:bg-slate-50';
+  const rowHover = useDark ? 'border-white/8 hover:bg-white/5' : 'border-[#E5E8EE] hover:bg-slate-50';
 
   return (
     <div className="flex flex-col gap-3">
@@ -80,7 +83,7 @@ export function LeaderboardContent({
               disabled={authBusy}
               onClick={() => void onSignOut()}
               className={`px-2.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer shrink-0 ${
-                darkTheme
+                useDark
                   ? 'bg-[#1B2230] hover:bg-[#252F42] text-slate-200'
                   : 'bg-white hover:bg-slate-100 border border-[#D5D9E2] text-slate-700'
               }`}
@@ -135,7 +138,7 @@ export function LeaderboardContent({
             onClick={() => void loadRows()}
             aria-label="Refresh leaderboard"
             className={`px-2.5 py-2 rounded-lg border text-xs font-medium inline-flex items-center gap-1 cursor-pointer ${
-              darkTheme
+              useDark
                 ? 'bg-[#1B2230] border-white/15 text-slate-200 hover:bg-[#242D40]'
                 : 'bg-white border-[#CFD4DF] text-slate-700 hover:bg-slate-50'
             }`}
@@ -155,7 +158,7 @@ export function LeaderboardContent({
           </p>
         </div>
       ) : errorMsg ? (
-        <div className="border border-red-400/30 bg-red-500/10 text-red-400 rounded-xl px-3.5 py-3 text-xs">
+        <div className="border border-red-400/30 bg-red-500/10 text-red-500 dark:text-red-400 rounded-xl px-3.5 py-3 text-xs">
           {errorMsg}
         </div>
       ) : loading ? (
@@ -172,20 +175,20 @@ export function LeaderboardContent({
       ) : (
         <div
           className={`border rounded-xl overflow-hidden ${
-            darkTheme ? 'border-white/12 bg-[#0E1219]' : 'border-[#DCE0E8] bg-white'
+            useDark ? 'border-white/12 bg-[#0E1219]' : 'border-[#DCE0E8] bg-white'
           } ${compact ? 'max-h-[260px]' : 'max-h-[340px]'} overflow-y-auto`}
         >
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr
                 className={`border-b text-[11px] uppercase tracking-wider ${
-                  darkTheme ? 'border-white/10 text-slate-400' : 'border-[#E5E8EE] text-slate-500'
+                  useDark ? 'border-white/10 text-slate-400' : 'border-[#E5E8EE] text-slate-500'
                 }`}
               >
                 <th className="py-2.5 px-3 w-10">#</th>
                 <th className="py-2.5 px-2">Player</th>
                 <th className="py-2.5 px-3 text-right">
-                  {selectedGameId === 'apex-circuit' ? 'Best Time' : 'Best Score'}
+                  {TIME_TRIAL_GAMES.has(selectedGameId) ? 'Best Time' : 'Best Score'}
                 </th>
                 <th className="py-2.5 px-3 text-right">Wins</th>
               </tr>
@@ -202,7 +205,7 @@ export function LeaderboardContent({
                     ? 'text-orange-400 font-bold'
                     : mutedText;
                 const primaryMetric =
-                  selectedGameId === 'apex-circuit'
+                  TIME_TRIAL_GAMES.has(selectedGameId)
                     ? row.bestTimeMs > 0
                       ? formatRaceTime(row.bestTimeMs / 1000)
                       : row.bestScore.toLocaleString()
@@ -212,7 +215,7 @@ export function LeaderboardContent({
                   <tr
                     key={row.entryId}
                     className={`border-b last:border-b-0 ${rowHover} ${
-                      isMe ? (darkTheme ? 'bg-amber-500/10' : 'bg-amber-50') : ''
+                      isMe ? (useDark ? 'bg-amber-500/10' : 'bg-amber-50') : ''
                     }`}
                   >
                     <td className={`py-2.5 px-3 font-mono tabular-nums ${rankBadge}`}>
@@ -273,13 +276,13 @@ export function LeaderboardModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="leaderboard-modal-title"
-      className="fixed inset-0 z-50 bg-[#07090E]/85 flex items-center justify-center p-4 sm:p-6"
+      className="fixed inset-0 z-50 bg-[#07090E]/75 dark:bg-[#07090E]/85 flex items-center justify-center p-4 sm:p-6"
     >
-      <div className="w-full max-w-lg bg-[#151A23] border border-white/15 rounded-2xl p-5 sm:p-6 shadow-2xl text-slate-100">
+      <div className="w-full max-w-lg bg-white border border-slate-200 text-slate-900 dark:bg-[#151A23] dark:border-white/15 rounded-2xl p-5 sm:p-6 shadow-2xl dark:text-slate-100">
         <div className="flex items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2.5">
-            <Trophy className="w-5 h-5 text-amber-400" aria-hidden="true" />
-            <h2 id="leaderboard-modal-title" className="font-display text-xl font-bold text-white">
+            <Trophy className="w-5 h-5 text-amber-500 dark:text-amber-400" aria-hidden="true" />
+            <h2 id="leaderboard-modal-title" className="font-display text-xl font-bold text-slate-900 dark:text-white">
               Global Leaderboard
             </h2>
           </div>
@@ -287,7 +290,7 @@ export function LeaderboardModal({
             type="button"
             aria-label="Close leaderboard"
             onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-[#1E2532] hover:bg-[#2A3346] text-slate-300 hover:text-white inline-flex items-center justify-center cursor-pointer"
+            className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 dark:bg-[#1E2532] dark:hover:bg-[#2A3346] dark:text-slate-300 dark:hover:text-white inline-flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -300,7 +303,6 @@ export function LeaderboardModal({
           onSignIn={onSignIn}
           onSignOut={onSignOut}
           authBusy={authBusy}
-          darkTheme
         />
       </div>
     </div>

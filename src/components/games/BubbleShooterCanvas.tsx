@@ -25,6 +25,7 @@ import {
   WALL_RIGHT,
 } from '../../games/bubble-shooter/engine';
 import { soundEngine } from '../../utils/audio';
+import { createBeveledBox } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 
@@ -155,41 +156,51 @@ export function BubbleShooterCanvas({ phase, runId, onGameOver }: BubbleShooterC
     rimLight.position.set(-14, -6, 10);
     scene.add(rimLight);
 
-    // Observatory Chamber Backplate & Brass Frame
+    // Observatory Chamber Backplate & Chamfered Brass/Slate Frame
     const chamberW = (WALL_RIGHT - WALL_LEFT) * S;
     const chamberH = (BOARD_HEIGHT - TOP_MARGIN) * S;
     const backplate = new THREE.Mesh(
-      new THREE.BoxGeometry(chamberW + 0.2, chamberH + 0.4, 0.5),
-      new THREE.MeshStandardMaterial({ color: 0x111723, roughness: 0.78, metalness: 0.2 })
+      createBeveledBox(chamberW + 0.24, chamberH + 0.44, 0.5, 0.08, 2),
+      new THREE.MeshStandardMaterial({ color: 0x111723, roughness: 0.74, metalness: 0.22 })
     );
     backplate.position.set(0, toWorldY((TOP_MARGIN + BOARD_HEIGHT) * 0.5), -0.95);
     scene.add(backplate);
 
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.28, metalness: 0.78 });
-    const slateMat = new THREE.MeshStandardMaterial({ color: 0x263042, roughness: 0.48, metalness: 0.45 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.25, metalness: 0.82 });
+    const slateMat = new THREE.MeshStandardMaterial({ color: 0x263042, roughness: 0.44, metalness: 0.48 });
 
-    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.65, BOARD_HEIGHT * S, 1.5), slateMat);
+    const leftWall = new THREE.Mesh(createBeveledBox(0.68, BOARD_HEIGHT * S, 1.5, 0.1, 2), slateMat);
     leftWall.position.set(toWorldX(WALL_LEFT) - 0.34, 0, -0.2);
-    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.65, BOARD_HEIGHT * S, 1.5), slateMat);
+    const rightWall = new THREE.Mesh(createBeveledBox(0.68, BOARD_HEIGHT * S, 1.5, 0.1, 2), slateMat);
     rightWall.position.set(toWorldX(WALL_RIGHT) + 0.34, 0, -0.2);
-    const topWall = new THREE.Mesh(new THREE.BoxGeometry(BOARD_WIDTH * S + 0.6, 0.75, 1.6), slateMat);
+    const topWall = new THREE.Mesh(createBeveledBox(BOARD_WIDTH * S + 0.68, 0.78, 1.62, 0.12, 2), slateMat);
     topWall.position.set(0, toWorldY(TOP_MARGIN) + 0.36, -0.2);
     scene.add(leftWall, rightWall, topWall);
 
-    // Inner brass trim rails
-    const leftTrim = new THREE.Mesh(new THREE.BoxGeometry(0.1, chamberH, 1.56), brassMat);
+    // Machined corner brass cap rivets
+    const cornerCapGeo = new THREE.CylinderGeometry(0.24, 0.24, 1.72, 16);
+    cornerCapGeo.rotateX(Math.PI * 0.5);
+    const capL = new THREE.Mesh(cornerCapGeo, brassMat);
+    capL.position.set(toWorldX(WALL_LEFT) - 0.3, toWorldY(TOP_MARGIN) + 0.34, -0.18);
+    const capR = new THREE.Mesh(cornerCapGeo, brassMat);
+    capR.position.set(toWorldX(WALL_RIGHT) + 0.3, toWorldY(TOP_MARGIN) + 0.34, -0.18);
+    scene.add(capL, capR);
+
+    // Chamfered inner brass trim rails
+    const leftTrim = new THREE.Mesh(createBeveledBox(0.11, chamberH, 1.56, 0.03, 1), brassMat);
     leftTrim.position.set(toWorldX(WALL_LEFT), toWorldY((TOP_MARGIN + BOARD_HEIGHT) * 0.5), -0.18);
-    const rightTrim = new THREE.Mesh(new THREE.BoxGeometry(0.1, chamberH, 1.56), brassMat);
+    const rightTrim = new THREE.Mesh(createBeveledBox(0.11, chamberH, 1.56, 0.03, 1), brassMat);
     rightTrim.position.set(toWorldX(WALL_RIGHT), toWorldY((TOP_MARGIN + BOARD_HEIGHT) * 0.5), -0.18);
-    const topTrim = new THREE.Mesh(new THREE.BoxGeometry(chamberW, 0.12, 1.56), brassMat);
+    const topTrim = new THREE.Mesh(createBeveledBox(chamberW, 0.13, 1.56, 0.03, 1), brassMat);
     topTrim.position.set(0, toWorldY(TOP_MARGIN), -0.18);
     scene.add(leftTrim, rightTrim, topTrim);
 
-    // Crimson Danger Horizon Bar
+    // Crimson Danger Horizon Conduit
     const dangerBar = new THREE.Mesh(
-      new THREE.BoxGeometry(chamberW - 0.3, 0.08, 0.14),
-      new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.62 })
+      new THREE.CylinderGeometry(0.045, 0.045, chamberW - 0.3, 10),
+      new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.65 })
     );
+    dangerBar.rotation.z = Math.PI * 0.5;
     dangerBar.position.set(0, toWorldY(DANGER_Y), -0.55);
     scene.add(dangerBar);
 
@@ -235,28 +246,40 @@ export function BubbleShooterCanvas({ phase, runId, onGameOver }: BubbleShooterC
     nextDockGroup.add(nextRing, nextOrb.group);
     scene.add(nextDockGroup);
 
-    // Brass Launcher Turret (Composite 3D Assembly)
+    // Brass Launcher Turret (Turned LatheGeometry ribbed telescope cannon)
     const turretRoot = new THREE.Group();
     turretRoot.position.set(toWorldX(LAUNCHER_X), toWorldY(LAUNCHER_Y), 0);
 
     const turretBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.95, 1.2, 0.85, 16),
+      new THREE.CylinderGeometry(0.95, 1.22, 0.85, 22),
       slateMat
     );
     turretBase.rotation.x = Math.PI * 0.5;
     turretBase.position.set(0, -0.35, -0.2);
-    const turretCollar = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.12, 10, 24), brassMat);
+    const turretCollar = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.12, 12, 28), brassMat);
     turretCollar.position.set(0, 0, 0.15);
 
     const turretBarrelPivot = new THREE.Group();
-    const barrelBody = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.44, 1.35, 14), brassMat);
-    barrelBody.position.y = 0.72;
+    const barrelPts = [
+      new THREE.Vector2(0.46, 0.05),
+      new THREE.Vector2(0.5, 0.25),
+      new THREE.Vector2(0.4, 0.35),
+      new THREE.Vector2(0.43, 0.62),
+      new THREE.Vector2(0.36, 0.72),
+      new THREE.Vector2(0.39, 0.96),
+      new THREE.Vector2(0.34, 1.04),
+      new THREE.Vector2(0.36, 1.28),
+      new THREE.Vector2(0.45, 1.38),
+      new THREE.Vector2(0.41, 1.46),
+      new THREE.Vector2(0.28, 1.44),
+    ];
+    const barrelBody = new THREE.Mesh(new THREE.LatheGeometry(barrelPts, 20), brassMat);
     const barrelMuzzle = new THREE.Mesh(
-      new THREE.TorusGeometry(0.39, 0.08, 8, 18),
-      new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.2, metalness: 0.85 })
+      new THREE.TorusGeometry(0.4, 0.075, 10, 22),
+      new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.18, metalness: 0.88 })
     );
     barrelMuzzle.rotation.x = Math.PI * 0.5;
-    barrelMuzzle.position.y = 1.36;
+    barrelMuzzle.position.y = 1.42;
     turretBarrelPivot.add(barrelBody, barrelMuzzle);
 
     const activeChamberOrb = createBubbleMeshGroup(0.52);
@@ -265,9 +288,9 @@ export function BubbleShooterCanvas({ phase, runId, onGameOver }: BubbleShooterC
     turretRoot.add(turretBase, turretCollar, turretBarrelPivot, activeChamberOrb.group);
     scene.add(turretRoot);
 
-    // Instanced Spark Shards
+    // Instanced Smooth Spark Orbs
     const sparkMesh = new THREE.InstancedMesh(
-      new THREE.OctahedronGeometry(0.16, 0),
+      new THREE.IcosahedronGeometry(0.15, 1),
       new THREE.MeshBasicMaterial({ color: 0xffffff }),
       MAX_SPARKS
     );
