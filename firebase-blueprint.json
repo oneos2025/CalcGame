@@ -265,6 +265,164 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "MultiplayerRoom": {
+      "title": "MultiplayerRoom",
+      "description": "An online arcade multiplayer room supporting live turn-based Four-Line matches and head-to-head Score Duels across all 24 titles.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "description": "Unique room identifier and document ID.",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "roomCode": {
+          "type": "string",
+          "description": "Shareable uppercase room code for joining the match or duel.",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "gameId": {
+          "type": "string",
+          "description": "Arcade game identifier."
+        },
+        "mode": {
+          "type": "string",
+          "description": "Room mode: turn_2p for live turn-based board matches or score_duel for head-to-head score/time challenges.",
+          "enum": ["turn_2p", "score_duel"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Room lifecycle state.",
+          "enum": ["waiting", "active", "finished"]
+        },
+        "result": {
+          "type": "string",
+          "description": "Room outcome.",
+          "enum": ["ongoing", "host_win", "guest_win", "draw"]
+        },
+        "resultReason": {
+          "type": "string",
+          "description": "Human-readable outcome summary.",
+          "maxLength": 64
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the room host.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "hostUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the host player.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "guestUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the challenger, or empty while waiting.",
+          "maxLength": 128
+        },
+        "hostName": {
+          "type": "string",
+          "description": "Public display name for the host.",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "guestName": {
+          "type": "string",
+          "description": "Public display name for the challenger.",
+          "maxLength": 48
+        },
+        "winnerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the winner, or empty for ongoing/draw.",
+          "maxLength": 128
+        },
+        "boardState": {
+          "type": "string",
+          "description": "Serialized 42-cell board string for Four-Line, or empty for score duels.",
+          "maxLength": 64
+        },
+        "turn": {
+          "type": "string",
+          "description": "Active turn side (1 = host, 2 = guest).",
+          "enum": ["1", "2"]
+        },
+        "moveCount": {
+          "type": "integer",
+          "description": "Total moves played in a turn-based room."
+        },
+        "lastMove": {
+          "type": "string",
+          "description": "Last column/move identifier.",
+          "maxLength": 16
+        },
+        "hostScore": {
+          "type": "integer",
+          "description": "Submitted host score in a score duel."
+        },
+        "guestScore": {
+          "type": "integer",
+          "description": "Submitted challenger score in a score duel."
+        },
+        "hostTimeMs": {
+          "type": "integer",
+          "description": "Submitted host completion time in milliseconds (0 if unused)."
+        },
+        "guestTimeMs": {
+          "type": "integer",
+          "description": "Submitted challenger completion time in milliseconds (0 if unused)."
+        },
+        "hostSubmitted": {
+          "type": "boolean",
+          "description": "Whether the host has submitted a duel run."
+        },
+        "guestSubmitted": {
+          "type": "boolean",
+          "description": "Whether the challenger has submitted a duel run."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the room was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last room update."
+        }
+      },
+      "required": [
+        "roomId",
+        "roomCode",
+        "gameId",
+        "mode",
+        "status",
+        "result",
+        "resultReason",
+        "createdBy",
+        "hostUid",
+        "guestUid",
+        "hostName",
+        "guestName",
+        "winnerUid",
+        "boardState",
+        "turn",
+        "moveCount",
+        "lastMove",
+        "hostScore",
+        "guestScore",
+        "hostTimeMs",
+        "guestTimeMs",
+        "hostSubmitted",
+        "guestSubmitted",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -285,6 +443,12 @@
         "$ref": "#/entities/LeaderboardEntry"
       },
       "description": "Public non-PII high score entries keyed by <gameId>__<uid> for global rankings."
+    },
+    "/multiplayer_rooms/{roomId}": {
+      "schema": {
+        "$ref": "#/entities/MultiplayerRoom"
+      },
+      "description": "Stores live online Four-Line rooms and head-to-head Score Duel challenges across all 24 arcade titles."
     }
   }
 }

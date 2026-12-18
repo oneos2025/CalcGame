@@ -152,13 +152,18 @@ export function FairwayLinks3D({ phase, runId, onGameOver }: FairwayLinks3DProps
   phaseRef.current = phase;
   const onGameOverRef = useRef(onGameOver);
   onGameOverRef.current = onGameOver;
+  const [playerCount, setPlayerCount] = useState<1 | 2>(1);
+  const playerCountRef = useRef<1 | 2>(playerCount);
+  playerCountRef.current = playerCount;
 
   const [hud, setHud] = useState({
     hole: 1,
     totalHoles: HOLES.length,
     par: HOLES[0].par,
+    activePlayer: 1,
     strokes: 0,
     totalStrokes: 0,
+    p2TotalStrokes: 0,
     power: 0,
     moving: false,
   });
@@ -373,7 +378,8 @@ export function FairwayLinks3D({ phase, runId, onGameOver }: FairwayLinks3DProps
     let vz = 0;
     let aimAngle = Math.PI;
     let strokes = 0;
-    let totalStrokes = 0;
+    let activePlayer = 0;
+    const playerTotalStrokes = [0, 0];
     let totalPar = 0;
     let moverMesh: THREE.Mesh | null = null;
     let moverX = 0;
@@ -490,8 +496,10 @@ export function FairwayLinks3D({ phase, runId, onGameOver }: FairwayLinks3DProps
         hole: idx + 1,
         totalHoles: HOLES.length,
         par: h.par,
+        activePlayer: activePlayer + 1,
         strokes: 0,
-        totalStrokes,
+        totalStrokes: playerTotalStrokes[0],
+        p2TotalStrokes: playerTotalStrokes[1],
         power: 0,
         moving: false,
       });
@@ -549,7 +557,7 @@ export function FairwayLinks3D({ phase, runId, onGameOver }: FairwayLinks3DProps
       vx = Math.sin(aimAngle) * speed;
       vz = Math.cos(aimAngle) * speed;
       strokes++;
-      totalStrokes++;
+      playerTotalStrokes[activePlayer]++;
       chargePower = 0;
       soundEngine.play('click');
     };
@@ -576,18 +584,30 @@ export function FairwayLinks3D({ phase, runId, onGameOver }: FairwayLinks3DProps
     const finishCourse = () => {
       if (ended) return;
       ended = true;
-      const diff = totalStrokes - totalPar;
+      const is2P = playerCountRef.current === 2;
+      const p1 = playerTotalStrokes[0];
+      const p2 = playerTotalStrokes[1];
+      const bestStrokes = is2P ? Math.min(p1, p2) : p1;
+      const diff = bestStrokes - totalPar;
       const score = Math.max(250, 2600 - diff * 220);
       const rel = diff === 0 ? 'Even Par' : diff < 0 ? `${diff} Under Par` : `+${diff} Over Par`;
       onGameOverRef.current({
         score,
-        won: diff <= 2,
-        summaryLabel: `Completed ${HOLES.length} coastal holes in ${totalStrokes} strokes (${rel})`,
-        metrics: [
-          { label: 'Score', value: score.toLocaleString() },
-          { label: 'Strokes', value: `${totalStrokes}` },
-          { label: 'Vs Par', value: rel },
-        ],
+        won: is2P ? p1 !== p2 : diff <= 2,
+        summaryLabel: is2P
+          ? `2P Course Complete: P1 ${p1} vs P2 ${p2} (${p1 < p2 ? 'Player 1 Wins' : p2 < p1 ? 'Player 2 Wins' : 'Tied Match'})`
+          : `Completed ${HOLES.length} coastal holes in ${p1} strokes (${rel})`,
+        metrics: is2P
+          ? [
+              { label: 'P1 Strokes', value: `${p1}` },
+              { label: 'P2 Strokes', value: `${p2}` },
+              { label: 'Winner', value: p1 < p2 ? 'P1' : p2 < p1 ? 'P2' : 'Tie' },
+            ]
+          : [
+              { label: 'Score', value: score.toLocaleString() },
+              { label: 'Strokes', value: `${p1}` },
+              { label: 'Vs Par', value: rel },
+            ],
       });
     };
 
@@ -731,12 +751,18 @@ export function FairwayLinks3D({ phase, runId, onGameOver }: FairwayLinks3DProps
             0.55
           );
         }
-        totalPar += h.par;
-        if (holeIdx + 1 < HOLES.length) {
-          holeIdx++;
+        if (playerCountRef.current === 2 && activePlayer === 0) {
+          activePlayer = 1;
           loadHole(holeIdx);
         } else {
-          finishCourse();
+          totalPar += h.par;
+          activePlayer = 0;
+          if (holeIdx + 1 < HOLES.length) {
+            holeIdx++;
+            loadHole(holeIdx);
+          } else {
+            finishCourse();
+          }
         }
       }
 
@@ -752,8 +778,10 @@ export function FairwayLinks3D({ phase, runId, onGameOver }: FairwayLinks3DProps
           hole: holeIdx + 1,
           totalHoles: HOLES.length,
           par: h.par,
+          activePlayer: activePlayer + 1,
           strokes,
-          totalStrokes,
+          totalStrokes: playerTotalStrokes[0],
+          p2TotalStrokes: playerTotalStrokes[1],
           power: Math.round(chargePower * 100),
           moving: !isStopped,
         });
@@ -772,7 +800,7 @@ export function FairwayLinks3D({ phase, runId, onGameOver }: FairwayLinks3DProps
       window.removeEventListener('pointerup', onPointerUp);
       studio.dispose();
     };
-  }, [runId]);
+  }, [runId, playerCount]);
 
   return (
     <div className="relative w-full h-full">
@@ -780,22 +808,49 @@ export function FairwayLinks3D({ phase, runId, onGameOver }: FairwayLinks3DProps
 
       {phase === 'playing' && (
         <>
-          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none flex flex-wrap gap-2">
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Hole</div>
-              <div className="font-mono text-base font-bold text-amber-400 tabular-nums">
-                {hud.hole}/{hud.totalHoles} · Par {hud.par}
+          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 flex flex-col gap-2">
+            <div className="pointer-events-none flex flex-wrap gap-2">
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Hole</div>
+                <div className="font-mono text-base font-bold text-amber-400 tabular-nums">
+                  {hud.hole}/{hud.totalHoles} · Par {hud.par}
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                  {playerCount === 2 ? `Turn: P${hud.activePlayer}` : 'Strokes'}
+                </div>
+                <div className="font-mono text-base font-bold text-white tabular-nums">
+                  {playerCount === 2
+                    ? `P1 ${hud.totalStrokes} · P2 ${hud.p2TotalStrokes}`
+                    : `${hud.strokes} (Total ${hud.totalStrokes})`}
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Power</div>
+                <div className="font-mono text-base font-bold text-emerald-400 tabular-nums">{hud.power}%</div>
               </div>
             </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Strokes</div>
-              <div className="font-mono text-base font-bold text-white tabular-nums">
-                {hud.strokes} <span className="text-xs text-slate-400">(Total {hud.totalStrokes})</span>
-              </div>
-            </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Power</div>
-              <div className="font-mono text-base font-bold text-emerald-400 tabular-nums">{hud.power}%</div>
+
+            <div className="pointer-events-auto flex items-center gap-1 p-1 bg-[#0E131D]/90 border border-white/15 rounded-lg w-fit">
+              <button
+                type="button"
+                onClick={() => setPlayerCount(1)}
+                className={`px-2.5 py-1 text-[11px] font-semibold rounded cursor-pointer ${
+                  playerCount === 1 ? 'arcade-accent-btn' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                1P Solo
+              </button>
+              <button
+                type="button"
+                onClick={() => setPlayerCount(2)}
+                className={`px-2.5 py-1 text-[11px] font-semibold rounded cursor-pointer ${
+                  playerCount === 2 ? 'arcade-accent-btn' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                2P Pass &amp; Play
+              </button>
             </div>
           </div>
 

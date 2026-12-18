@@ -24,6 +24,18 @@ import {
   syncUserProgressOnLogin,
 } from './utils/cloudSync';
 import { retainGamepadBridge } from './utils/gamepad';
+import { parseInviteParams } from './utils/multiplayerLogic';
+import { inspectRoomByCode } from './utils/multiplayerService';
+import {
+  applyArcadeAccentTheme,
+  ArcadeThemeId,
+  evaluateProgressionRun,
+  isThemeUnlocked,
+  loadProgression,
+  ProgressionState,
+  ProgressionUpdateResult,
+  saveProgression,
+} from './utils/progression';
 import {
   ArcadeRecords,
   clearArcadeRecords,
@@ -52,16 +64,25 @@ const NovaTrench3D = lazy(() => import('./components/games/NovaTrench3D').then((
 interface ActiveSession {
   gameId: GameId;
   autostart: boolean;
+  roomCode?: string | null;
+  duelRoomId?: string | null;
 }
 
 function getInitialSessionFromUrl(): ActiveSession | null {
   if (typeof window === 'undefined') return null;
-  const params = new URLSearchParams(window.location.search);
-  const autostart = params.get('autostart') === '1';
-  const gameParam = params.get('game');
-  const matched = getGameById(gameParam);
+  const { gameId, roomCode, autostart } = parseInviteParams(window.location.search);
+  const matched = getGameById(gameId);
   if (matched) {
-    return { gameId: matched.id, autostart };
+    const isTurnInvite =
+      Boolean(roomCode) &&
+      !roomCode!.startsWith('DUEL-') &&
+      (matched.id === 'grand-chess' || matched.id === 'four-line');
+    return {
+      gameId: matched.id,
+      autostart: autostart || isTurnInvite,
+      roomCode: isTurnInvite ? roomCode : null,
+      duelRoomId: roomCode && !isTurnInvite ? roomCode : null,
+    };
   }
   if (autostart) {
     return { gameId: GAMES_CATALOG[0].id, autostart: true };
@@ -71,11 +92,16 @@ function getInitialSessionFromUrl(): ActiveSession | null {
 
 export default function App() {
   const [records, setRecords] = useState<ArcadeRecords>(() => loadArcadeRecords());
+  const [progression, setProgression] = useState<ProgressionState>(() => loadProgression());
   const [session, setSession] = useState<ActiveSession | null>(() => getInitialSessionFromUrl());
   const [hubOpen, setHubOpen] = useState(false);
   const [user, setUser] = useState<User | null>(auth.currentUser);
   const [authBusy, setAuthBusy] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+
+  useEffect(() => {
+    applyArcadeAccentTheme(progression.selectedThemeId);
+  }, [progression.selectedThemeId]);
 
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, (nextUser) => {
@@ -95,6 +121,28 @@ export default function App() {
     return () => {
       unsubAuth();
       releaseGamepad();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const { gameId, roomCode } = parseInviteParams(window.location.search);
+    if (!roomCode || gameId) return;
+    let cancelled = false;
+    void inspectRoomByCode(roomCode).then((found) => {
+      if (cancelled || !found) return;
+      const isTurnInvite =
+        found.kind === 'chess' ||
+        (found.gameId === 'four-line' && found.roomCode.startsWith('LINE-'));
+      setSession({
+        gameId: found.gameId,
+        autostart: isTurnInvite,
+        roomCode: isTurnInvite ? found.roomCode : null,
+        duelRoomId: isTurnInvite ? null : found.roomCode,
+      });
+    });
+    return () => {
+      cancelled = true;
     };
   }, []);
 
@@ -123,8 +171,19 @@ export default function App() {
   }, []);
 
   const handleLaunchGame = useCallback((gameId: GameId, autostart = false) => {
-    setSession({ gameId, autostart });
+    setSession({ gameId, autostart, roomCode: null, duelRoomId: null });
   }, []);
+
+  const handleLaunchMultiplayerRoom = useCallback(
+    (gameId: GameId, roomCode: string, mode: 'chess' | 'turn_2p' | 'score_duel') => {
+      if (mode === 'chess' || mode === 'turn_2p') {
+        setSession({ gameId, autostart: true, roomCode, duelRoomId: null });
+      } else {
+        setSession({ gameId, autostart: false, roomCode: null, duelRoomId: roomCode });
+      }
+    },
+    []
+  );
 
   const handleOpenGameHub = useCallback(() => {
     setSession(null);
@@ -143,16 +202,39 @@ export default function App() {
     }
   }, []);
 
+  const handleSelectArcadeTheme = useCallback((themeId: ArcadeThemeId) => {
+    setProgression((prev) => {
+      if (!isThemeUnlocked(themeId, prev.xp)) return prev;
+      const next: ProgressionState = { ...prev, selectedThemeId: themeId };
+      saveProgression(next);
+      return next;
+    });
+  }, []);
+
   const handleRecordScore = useCallback(
-    (gameId: GameId, score: number, won: boolean, timeMs?: number) => {
+    (
+      gameId: GameId,
+      score: number,
+      won: boolean,
+      timeMs?: number
+    ): { isNewBest: boolean; bestScore: number; progressionUpdate: ProgressionUpdateResult } => {
       const { records: updated, isNewBest } = recordGameOutcome(gameId, score, won, timeMs);
       setRecords(updated);
+      const currentProg = loadProgression();
+      const progressionUpdate = evaluateProgressionRun(currentProg, updated, {
+        gameId,
+        score,
+        won,
+      });
+      saveProgression(progressionUpdate.nextState);
+      setProgression(progressionUpdate.nextState);
       if (auth.currentUser) {
         void syncGameOutcomeToCloud(auth.currentUser, gameId, updated).catch(() => {});
       }
       return {
         isNewBest,
         bestScore: updated[gameId].bestScore,
+        progressionUpdate,
       };
     },
     []
@@ -176,6 +258,10 @@ export default function App() {
           bestScore={bestScore}
           bestLabel={bestLabel}
           initialAutostart={session.autostart}
+          activeDuelRoomId={session.duelRoomId ?? null}
+          onAttachDuelRoom={(roomId) =>
+            setSession((prev) => (prev ? { ...prev, duelRoomId: roomId } : prev))
+          }
           user={user}
           authBusy={authBusy}
           authModalOpen={authModalOpen}
@@ -205,7 +291,15 @@ export default function App() {
                   />
                 );
               case 'four-line':
-                return <FourLineBoard phase={phase} runId={runId} onGameOver={onGameOver} />;
+                return (
+                  <FourLineBoard
+                    phase={phase}
+                    runId={runId}
+                    initialRoomCode={session.roomCode}
+                    onGameOver={onGameOver}
+                    onRequestSignIn={handleOpenSignIn}
+                  />
+                );
               case 'apex-circuit':
                 return <ApexCircuitCanvas phase={phase} runId={runId} touchControls={touchControls} onGameOver={onGameOver} />;
               case 'prism-pop':
@@ -221,6 +315,7 @@ export default function App() {
                   <GrandChessBoard
                     phase={phase}
                     runId={runId}
+                    initialRoomCode={session.roomCode}
                     onGameOver={onGameOver}
                     onRequestSignIn={handleOpenSignIn}
                   />
@@ -315,11 +410,14 @@ export default function App() {
       ) : hubOpen ? (
         <GameHubView
           records={records}
+          progression={progression}
           user={user}
           authBusy={authBusy}
           onSignIn={handleOpenSignIn}
           onSignOut={handleSignOut}
           onLaunchGame={handleLaunchGame}
+          onLaunchMultiplayerRoom={handleLaunchMultiplayerRoom}
+          onSelectTheme={handleSelectArcadeTheme}
           onResetRecords={handleResetRecords}
           onBackToCalculator={handleExitToCalculator}
         />

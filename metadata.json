@@ -1,6 +1,6 @@
 {
   "name": "Pavilion Arcade",
-  "description": "Curated browser games website featuring original action, platformer, puzzle, and strategy games.",
+  "description": "Standard and scientific precision calculator with calculation tape, memory registers, and keyboard support.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

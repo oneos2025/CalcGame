@@ -5,7 +5,9 @@ import {
   applyUciMove,
   chooseChessBotMove,
   createInitialChessState,
+  evaluateBoardAdvantage,
   getAllLegalMoves,
+  getBestHintMove,
   getLegalMovesFrom,
   parseFen,
   parseSquareName,
@@ -65,4 +67,30 @@ test('Grand Chess tactical AI selects legal forced capture', () => {
   const botMove = chooseChessBotMove(state, 2);
   assert.ok(botMove);
   assert.equal(botMove.uci, 'e4d5');
+});
+
+test('Grand Chess evaluates board advantage and provides tactical hints', () => {
+  const startAdv = evaluateBoardAdvantage(createInitialChessState());
+  assert.equal(startAdv.label, '0.0');
+  assert.equal(startAdv.whitePercent, 50);
+
+  const queenUpState = parseFen('4k3/8/8/8/8/8/4Q3/4K3 w - - 0 1');
+  const queenAdv = evaluateBoardAdvantage(queenUpState);
+  assert.ok(queenAdv.centipawns >= 800);
+  assert.ok(queenAdv.whitePercent > 80);
+
+  // Forced queen capture hint
+  const tacticState = parseFen('4k3/8/8/3q4/4P3/8/8/4K3 w - - 0 1');
+  const hint = getBestHintMove(tacticState, 2);
+  assert.ok(hint);
+  assert.equal(hint.uci, 'e4d5');
+
+  // Finished checkmate advantage
+  let mate = createInitialChessState();
+  mate = applyUciMove(mate, 'f2f3')!.next;
+  mate = applyUciMove(mate, 'e7e5')!.next;
+  mate = applyUciMove(mate, 'g2g4')!.next;
+  mate = applyUciMove(mate, 'd8h4')!.next;
+  const mateAdv = evaluateBoardAdvantage(mate);
+  assert.equal(mateAdv.label, '-M');
 });

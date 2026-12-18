@@ -38,6 +38,17 @@ export interface ApexEvents {
   boostPadHit: boolean;
   barrierHit: boolean;
   checkpointHit: boolean;
+  driftBoost: boolean;
+  nitroCellHit: boolean;
+}
+
+export interface NitroCell {
+  id: number;
+  x: number;
+  y: number;
+  segIndex: number;
+  active: boolean;
+  respawnTimer: number;
 }
 
 export interface ApexCar {
@@ -50,6 +61,9 @@ export interface ApexCar {
   speed: number;
   boostEnergy: number; // 0..100
   isBoosting: boolean;
+  isDrafting: boolean;
+  driftCharge: number; // 0..100
+  driftBoostTimer: number;
   onTrack: boolean;
   onKerb: boolean;
   offTrack: boolean;
@@ -98,6 +112,7 @@ export interface ApexCircuitState {
   particles: RaceParticle[];
   particleCursor: number;
   boostPads: { x: number; y: number; angle: number; segIndex: number }[];
+  nitroCells: NitroCell[];
 }
 
 export const WORLD_WIDTH = 1900;
@@ -306,6 +321,29 @@ export function createApexCircuitState(): ApexCircuitState {
     segIndex: seg,
   }));
 
+  const nitroCellSpecs: [number, number][] = [
+    [76, -34],
+    [168, 32],
+    [252, -30],
+    [356, 34],
+    [454, -28],
+  ];
+  const nitroCells: NitroCell[] = nitroCellSpecs.map(([segRatio, laneOff], idx) => {
+    const seg = segRatio % TRACK_POINTS.length;
+    const pt = TRACK_POINTS[seg];
+    const ang = getTrackTangent(seg);
+    const nx = -Math.sin(ang);
+    const ny = Math.cos(ang);
+    return {
+      id: idx + 1,
+      x: pt.x + nx * laneOff,
+      y: pt.y + ny * laneOff,
+      segIndex: seg,
+      active: true,
+      respawnTimer: 0,
+    };
+  });
+
   const rivals: RivalCar[] = RIVAL_ROSTER.map((spec, idx) => {
     const rDist = (startDist + spec.gridDistOffset) % TRACK_LENGTH;
     const pt = getPointAtDistance(rDist);
@@ -357,6 +395,9 @@ export function createApexCircuitState(): ApexCircuitState {
       speed: 0,
       boostEnergy: 100,
       isBoosting: false,
+      isDrafting: false,
+      driftCharge: 0,
+      driftBoostTimer: 0,
       onTrack: true,
       onKerb: false,
       offTrack: false,
@@ -385,6 +426,7 @@ export function createApexCircuitState(): ApexCircuitState {
     })),
     particleCursor: 0,
     boostPads,
+    nitroCells,
   };
 }
 
@@ -429,6 +471,8 @@ export function stepApexCircuit(state: ApexCircuitState, rawDt: number, input: A
     boostPadHit: false,
     barrierHit: false,
     checkpointHit: false,
+    driftBoost: false,
+    nitroCellHit: false,
   };
 
   if (state.finished) return events;
@@ -494,13 +538,14 @@ export function stepApexCircuit(state: ApexCircuitState, rawDt: number, input: A
   const prevX = car.x;
   const prevY = car.y;
 
-  // Boost management
+  // Boost, Drift-Turbo & Slipstream Drafting management
+  car.driftBoostTimer = Math.max(0, car.driftBoostTimer - dt);
   if (input.boost && car.boostEnergy > 4 && (input.throttle || car.speed > 60)) {
     car.isBoosting = true;
     car.boostEnergy = Math.max(0, car.boostEnergy - 38 * dt);
   } else {
-    car.isBoosting = false;
-    car.boostEnergy = Math.min(100, car.boostEnergy + 13 * dt);
+    car.isBoosting = car.driftBoostTimer > 0;
+    car.boostEnergy = Math.min(100, car.boostEnergy + (car.isDrafting ? 20 : 13) * dt);
   }
 
   const fwdX = Math.cos(car.angle);
@@ -510,6 +555,23 @@ export function stepApexCircuit(state: ApexCircuitState, rawDt: number, input: A
 
   let forwardVel = car.vx * fwdX + car.vy * fwdY;
   let lateralVel = car.vx * rightX + car.vy * rightY;
+
+  // Slipstream Drafting behind any nearby rival ahead
+  let drafting = false;
+  if (forwardVel > 130) {
+    for (let i = 0; i < state.rivals.length; i++) {
+      const r = state.rivals[i];
+      const toRx = r.x - car.x;
+      const toRy = r.y - car.y;
+      const aheadProj = toRx * fwdX + toRy * fwdY;
+      const lateralOffset = Math.abs(toRx * rightX + toRy * rightY);
+      if (aheadProj > 26 && aheadProj < 185 && lateralOffset < 38) {
+        drafting = true;
+        break;
+      }
+    }
+  }
+  car.isDrafting = drafting;
 
   // Steering authority scales with speed
   const steerDir = (input.steerRight ? 1 : 0) - (input.steerLeft ? 1 : 0);
@@ -521,9 +583,14 @@ export function stepApexCircuit(state: ApexCircuitState, rawDt: number, input: A
     car.angle += steerDir * turnRate * reverseSign * dt;
   }
 
-  // Acceleration / braking
-  const maxForwardSpeed = car.isBoosting ? 560 : car.offTrack ? 225 : 435;
-  const accel = car.isBoosting ? 640 : 420;
+  // Acceleration / braking with Drift Boost & Slipstream top speed bonus
+  const draftBonus = car.isDrafting ? 45 : 0;
+  const maxForwardSpeed = car.isBoosting
+    ? 560 + draftBonus * 0.5
+    : car.offTrack
+    ? 225
+    : 435 + draftBonus;
+  const accel = (car.isBoosting ? 640 : 420) * (car.isDrafting ? 1.22 : 1);
   if (input.throttle) {
     forwardVel += accel * dt;
   } else if (input.brake) {
@@ -548,10 +615,23 @@ export function stepApexCircuit(state: ApexCircuitState, rawDt: number, input: A
     forwardVel *= Math.pow(0.32, dt);
   }
 
-  // Lateral tire grip (lower grip when boosting/sharp turning creates satisfying drift slip)
+  // Lateral tire grip & Drift-Turbo charging
   const grip = car.offTrack ? 4.2 : Math.abs(steerDir) > 0 && Math.abs(forwardVel) > 280 ? 5.6 : 8.5;
   lateralVel *= Math.exp(-grip * dt);
   car.driftFactor = Math.min(1, Math.abs(lateralVel) / 110);
+
+  if (car.driftFactor > 0.32 && car.speed > 175 && car.onTrack) {
+    car.driftCharge = Math.min(100, car.driftCharge + dt * 78);
+  } else {
+    if (car.driftCharge >= 42 && input.throttle && !car.offTrack) {
+      const bonusSec = 0.75 + (car.driftCharge / 100) * 0.55;
+      car.driftBoostTimer = Math.max(car.driftBoostTimer, bonusSec);
+      car.boostEnergy = Math.min(100, car.boostEnergy + 22);
+      forwardVel = Math.max(forwardVel, 495);
+      events.driftBoost = true;
+    }
+    car.driftCharge = Math.max(0, car.driftCharge - dt * 180);
+  }
 
   const newFwdX = Math.cos(car.angle);
   const newFwdY = Math.sin(car.angle);
@@ -618,6 +698,39 @@ export function stepApexCircuit(state: ApexCircuitState, rawDt: number, input: A
         emitRaceParticle(state, car.x, car.y, -car.vx * 0.2, -car.vy * 0.2, 3, 0.22, '#38BDF8');
       }
       events.boostPadHit = true;
+    }
+  }
+
+  // Trackside Nitro Energy Cells
+  for (let i = 0; i < state.nitroCells.length; i++) {
+    const cell = state.nitroCells[i];
+    if (!cell.active) {
+      cell.respawnTimer -= dt;
+      if (cell.respawnTimer <= 0) {
+        cell.active = true;
+      }
+      continue;
+    }
+    if (Math.hypot(car.x - cell.x, car.y - cell.y) < 28) {
+      cell.active = false;
+      cell.respawnTimer = 10;
+      car.boostEnergy = Math.min(100, car.boostEnergy + 45);
+      car.driftBoostTimer = Math.max(car.driftBoostTimer, 0.55);
+      car.vx += newFwdX * 85;
+      car.vy += newFwdY * 85;
+      for (let sp = 0; sp < 8; sp++) {
+        emitRaceParticle(
+          state,
+          cell.x,
+          cell.y,
+          (Math.random() - 0.5) * 160,
+          (Math.random() - 0.5) * 160,
+          3.2,
+          0.25,
+          '#22D3EE'
+        );
+      }
+      events.nitroCellHit = true;
     }
   }
 

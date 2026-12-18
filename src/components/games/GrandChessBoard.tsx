@@ -14,10 +14,11 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { Copy, Crown, LogIn, LogOut, RefreshCw, RotateCcw, Shield, Users } from 'lucide-react';
+import { Clock, Copy, Crown, Lightbulb, Link2, LogIn, LogOut, RefreshCw, RotateCcw, Shield, Users } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../../firebase';
+import { buildRoomInviteUrl } from '../../utils/multiplayerLogic';
 import {
   applyChessMove,
   applyUciMove,
@@ -25,7 +26,9 @@ import {
   ChessState,
   chooseChessBotMove,
   createInitialChessState,
+  evaluateBoardAdvantage,
   findKingSquare,
+  getBestHintMove,
   getCapturedPieces,
   getLegalMovesFrom,
   parseFen,
@@ -37,6 +40,7 @@ import {
   STARTING_FEN,
 } from '../../games/grand-chess/engine';
 import { soundEngine } from '../../utils/audio';
+import { triggerGamepadRumble } from '../../utils/gamepad';
 import { createWoodPBRTextures } from '../../utils/threeMaterials';
 import { createBeveledBox } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
@@ -52,12 +56,27 @@ import {
 interface GrandChessBoardProps {
   phase: ShellPhase;
   runId: number;
+  initialRoomCode?: string | null;
   onGameOver: (outcome: RunOutcome) => void;
   onRequestSignIn?: () => void;
 }
 
 type ChessPlayMode = 'ai' | 'local' | 'online';
 type BotTier = 'casual' | 'club' | 'master';
+type TimeControl = 'untimed' | 'blitz3' | 'rapid10';
+
+const TIME_CONTROL_SECONDS: Record<TimeControl, number> = {
+  untimed: 0,
+  blitz3: 180,
+  rapid10: 600,
+};
+
+function formatClock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${String(rem).padStart(2, '0')}`;
+}
 
 interface OnlineMatchDoc {
   matchId: string;
@@ -129,8 +148,8 @@ function sanitizeDisplayName(user: User | null): string {
   return raw.slice(0, 40) || 'Player';
 }
 
-export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: GrandChessBoardProps) {
-  const [playMode, setPlayMode] = useState<ChessPlayMode>('ai');
+export function GrandChessBoard({ phase, runId, initialRoomCode = null, onGameOver, onRequestSignIn }: GrandChessBoardProps) {
+  const [playMode, setPlayMode] = useState<ChessPlayMode>(initialRoomCode ? 'online' : 'ai');
   const [botTier, setBotTier] = useState<BotTier>('club');
   const [chessState, setChessState] = useState<ChessState>(() => createInitialChessState());
   const [moveHistory, setMoveHistory] = useState<string[]>([]);
@@ -138,6 +157,10 @@ export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: G
   const [pendingPromo, setPendingPromo] = useState<PendingPromotion | null>(null);
   const [botThinking, setBotThinking] = useState(false);
   const [cameraSide, setCameraSide] = useState<'w' | 'b' | 'top'>('w');
+  const [hintSquares, setHintSquares] = useState<{ from: number; to: number; san: string } | null>(null);
+  const [timeControl, setTimeControl] = useState<TimeControl>('untimed');
+  const [whiteClockSec, setWhiteClockSec] = useState<number>(0);
+  const [blackClockSec, setBlackClockSec] = useState<number>(0);
 
   // Firebase Auth & Online Matchmaking State
   const [user, setUser] = useState<User | null>(auth.currentUser);
@@ -145,17 +168,20 @@ export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: G
   const [onlineMatches, setOnlineMatches] = useState<OnlineMatchDoc[]>([]);
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
   const [activeMatch, setActiveMatch] = useState<OnlineMatchDoc | null>(null);
-  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [joinCodeInput, setJoinCodeInput] = useState(initialRoomCode ?? '');
   const [createSide, setCreateSide] = useState<PieceColor>('w');
   const [lobbyBusy, setLobbyBusy] = useState(false);
   const [uiStatus, setUiStatus] = useState<string | null>(null);
-  const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedCode, setCopiedCode] = useState<'code' | 'link' | false>(false);
+  const autoJoinedChessRef = useRef<string | null>(null);
 
   const mountRef = useRef<HTMLDivElement>(null);
   const chessStateRef = useRef(chessState);
   chessStateRef.current = chessState;
   const selectedSqRef = useRef<number | null>(selectedSq);
   selectedSqRef.current = selectedSq;
+  const hintSquaresRef = useRef<{ from: number; to: number; san: string } | null>(hintSquares);
+  hintSquaresRef.current = hintSquares;
   const phaseRef = useRef<ShellPhase>(phase);
   phaseRef.current = phase;
   const playModeRef = useRef<ChessPlayMode>(playMode);
@@ -192,21 +218,81 @@ export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: G
     return unsub;
   }, []);
 
-  // Reset local board on runId or mode switch (when not in active online match)
+  // Reset local board on runId, mode, or time control switch (when not in active online match)
   useEffect(() => {
     if (botTimerRef.current !== null) {
       window.clearTimeout(botTimerRef.current);
       botTimerRef.current = null;
     }
     if (playMode !== 'online') {
+      const startSec = TIME_CONTROL_SECONDS[timeControl];
       setChessState(createInitialChessState());
       setMoveHistory([]);
       setSelectedSq(null);
+      setHintSquares(null);
       setPendingPromo(null);
       setBotThinking(false);
+      setWhiteClockSec(startSec);
+      setBlackClockSec(startSec);
       reportedOutcomeRef.current = false;
     }
-  }, [runId, playMode]);
+  }, [runId, playMode, timeControl]);
+
+  // Active Time Control Countdown for AI / Local matches
+  useEffect(() => {
+    if (playMode === 'online' || timeControl === 'untimed' || phase !== 'playing' || chessState.status !== 'active') {
+      return;
+    }
+    const id = window.setInterval(() => {
+      if (chessStateRef.current.turn === 'w') {
+        setWhiteClockSec((prev) => {
+          if (prev <= 1) {
+            if (!reportedOutcomeRef.current) {
+              reportedOutcomeRef.current = true;
+              soundEngine.play('hit');
+              triggerGamepadRumble('damage');
+              onGameOverRef.current({
+                score: 150,
+                won: false,
+                summaryLabel: 'Black Wins on Time (White Flagged)',
+                metrics: [
+                  { label: 'Result', value: 'Time Out' },
+                  { label: 'Moves', value: String(chessStateRef.current.fullMoveNumber) },
+                  { label: 'Score', value: '150' },
+                ],
+              });
+            }
+            return 0;
+          }
+          return prev - 1;
+        });
+      } else {
+        setBlackClockSec((prev) => {
+          if (prev <= 1) {
+            if (!reportedOutcomeRef.current) {
+              reportedOutcomeRef.current = true;
+              const won = true;
+              soundEngine.play('win');
+              triggerGamepadRumble('win');
+              onGameOverRef.current({
+                score: 950,
+                won,
+                summaryLabel: 'White Wins on Time (Black Flagged)',
+                metrics: [
+                  { label: 'Result', value: 'Time Win' },
+                  { label: 'Moves', value: String(chessStateRef.current.fullMoveNumber) },
+                  { label: 'Score', value: '950' },
+                ],
+              });
+            }
+            return 0;
+          }
+          return prev - 1;
+        });
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [playMode, timeControl, phase, chessState.status]);
 
   useEffect(() => {
     return () => {
@@ -252,6 +338,13 @@ export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: G
       setLobbyBusy(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (initialRoomCode) {
+      setPlayMode('online');
+      setJoinCodeInput(initialRoomCode);
+    }
+  }, [initialRoomCode]);
 
   useEffect(() => {
     if (playMode === 'online' && authReady && user && !activeMatchId) {
@@ -425,12 +518,16 @@ export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: G
       if (!applied) return;
 
       soundEngine.play(applied.move.captured ? 'hit' : 'drop');
+      if (applied.next.inCheck) triggerGamepadRumble('damage');
+      else if (applied.move.captured) triggerGamepadRumble('hit');
       setSelectedSq(null);
+      setHintSquares(null);
       setPendingPromo(null);
       setChessState(applied.next);
       setMoveHistory((prev) => [...prev, applied.move.san]);
 
       if (applied.next.status === 'finished') {
+        triggerGamepadRumble('win');
         handleReportLocalOutcome(applied.next, mode, botTier);
         return;
       }
@@ -446,9 +543,12 @@ export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: G
           const aiApplied = applyUciMove(latest, aiMove.uci);
           if (!aiApplied) return;
           soundEngine.play(aiApplied.move.captured ? 'hit' : 'drop');
+          if (aiApplied.next.inCheck) triggerGamepadRumble('damage');
+          else if (aiApplied.move.captured) triggerGamepadRumble('hit');
           setChessState(aiApplied.next);
           setMoveHistory((prev) => [...prev, aiApplied.move.san]);
           if (aiApplied.next.status === 'finished') {
+            triggerGamepadRumble('win');
             handleReportLocalOutcome(aiApplied.next, 'ai', botTier);
           }
         }, 420);
@@ -659,31 +759,63 @@ export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: G
     void refreshLobby();
   };
 
-  const handleCopyCode = (code: string) => {
+  const handleCopyCode = (code: string, kind: 'code' | 'link' = 'code') => {
+    const text =
+      kind === 'link' && typeof window !== 'undefined'
+        ? buildRoomInviteUrl(window.location.origin, 'grand-chess', code)
+        : code;
     if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(code).catch(() => {});
-      setCopiedCode(true);
+      navigator.clipboard.writeText(text).catch(() => {});
+      setCopiedCode(kind);
       setTimeout(() => setCopiedCode(false), 1800);
     }
   };
+
+  useEffect(() => {
+    if (
+      playMode === 'online' &&
+      authReady &&
+      user &&
+      initialRoomCode &&
+      !activeMatchId &&
+      autoJoinedChessRef.current !== initialRoomCode
+    ) {
+      autoJoinedChessRef.current = initialRoomCode;
+      void handleJoinRoom(initialRoomCode);
+    }
+  });
 
   const resetLocalMatch = () => {
     if (botTimerRef.current !== null) {
       window.clearTimeout(botTimerRef.current);
       botTimerRef.current = null;
     }
+    const startSec = TIME_CONTROL_SECONDS[timeControl];
     setChessState(createInitialChessState());
     setMoveHistory([]);
     setSelectedSq(null);
+    setHintSquares(null);
     setPendingPromo(null);
     setBotThinking(false);
+    setWhiteClockSec(startSec);
+    setBlackClockSec(startSec);
     reportedOutcomeRef.current = false;
+  };
+
+  const handleRequestHint = () => {
+    if (playMode === 'online' || botThinking || chessState.status !== 'active') return;
+    if (playMode === 'ai' && chessState.turn !== 'w') return;
+    const hint = getBestHintMove(chessState, 2);
+    if (!hint) return;
+    soundEngine.play('click');
+    setSelectedSq(hint.from);
+    setHintSquares({ from: hint.from, to: hint.to, san: hint.san });
   };
 
   // Trigger render whenever React board state changes
   useEffect(() => {
     requestRenderRef.current();
-  }, [chessState, selectedSq, legalMovesForSelection]);
+  }, [chessState, selectedSq, legalMovesForSelection, hintSquares]);
 
   // 3D Staunton Chessboard Scene
   useEffect(() => {
@@ -892,7 +1024,18 @@ export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: G
     checkMarker.position.y = BOARD_TOP_Y + 0.034;
     checkMarker.visible = false;
 
-    scene.add(selBorder, lastFromMarker, lastToMarker, checkMarker);
+    const hintFromMarker = new THREE.Mesh(
+      new THREE.RingGeometry(0.34, 0.47, 24),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide })
+    );
+    hintFromMarker.rotation.x = -Math.PI * 0.5;
+    hintFromMarker.position.y = BOARD_TOP_Y + 0.036;
+    hintFromMarker.visible = false;
+
+    const hintToMarker = hintFromMarker.clone();
+    hintToMarker.visible = false;
+
+    scene.add(selBorder, lastFromMarker, lastToMarker, checkMarker, hintFromMarker, hintToMarker);
 
     // Legal Target Dots / Capture Rings Pool (up to 28)
     const dotGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.03, 18);
@@ -955,6 +1098,19 @@ export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: G
         }
       } else {
         checkMarker.visible = false;
+      }
+
+      const hintSq = hintSquaresRef.current;
+      if (hintSq) {
+        const hf = sqToWorld(hintSq.from);
+        const ht = sqToWorld(hintSq.to);
+        hintFromMarker.position.set(hf.x, BOARD_TOP_Y + 0.036, hf.z);
+        hintToMarker.position.set(ht.x, BOARD_TOP_Y + 0.036, ht.z);
+        hintFromMarker.visible = true;
+        hintToMarker.visible = true;
+      } else {
+        hintFromMarker.visible = false;
+        hintToMarker.visible = false;
       }
 
       const legal = legalMovesRef.current;
@@ -1134,6 +1290,7 @@ export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: G
   }, []);
 
   const captured = useMemo(() => getCapturedPieces(chessState.board), [chessState.board]);
+  const advantage = useMemo(() => evaluateBoardAdvantage(chessState), [chessState]);
 
   const turnBadge = useMemo(() => {
     if (chessState.status === 'finished') {
@@ -1288,14 +1445,25 @@ export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: G
                 <Crown className="w-3.5 h-3.5 text-amber-400" />
                 Engine Strength
               </span>
-              <button
-                type="button"
-                onClick={resetLocalMatch}
-                className="px-2.5 py-1 bg-[#1D2534] hover:bg-[#273145] rounded text-[11px] font-medium text-slate-200 inline-flex items-center gap-1 cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" />
-                New Game
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleRequestHint}
+                  disabled={botThinking || chessState.turn !== 'w' || chessState.status !== 'active'}
+                  className="px-2 py-1 bg-sky-500/20 hover:bg-sky-500/30 disabled:opacity-40 border border-sky-400/30 rounded text-[11px] font-semibold text-sky-300 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Lightbulb className="w-3 h-3" />
+                  Hint
+                </button>
+                <button
+                  type="button"
+                  onClick={resetLocalMatch}
+                  className="px-2.5 py-1 bg-[#1D2534] hover:bg-[#273145] rounded text-[11px] font-medium text-slate-200 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  New
+                </button>
+              </div>
             </div>
             <div className="grid grid-cols-3 gap-1.5">
               {(
@@ -1314,7 +1482,7 @@ export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: G
                   }}
                   className={`py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
                     botTier === t.id
-                      ? 'bg-amber-500 text-[#0B0E14] border-amber-300 font-semibold'
+                      ? 'arcade-accent-btn border-transparent font-semibold'
                       : 'bg-[#0E131D] text-slate-300 border-white/10 hover:text-white'
                   }`}
                 >
@@ -1331,16 +1499,101 @@ export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: G
               <Users className="w-3.5 h-3.5 text-amber-400" />
               Same-Device Pass &amp; Play
             </span>
-            <button
-              type="button"
-              onClick={resetLocalMatch}
-              className="px-2.5 py-1 bg-[#1D2534] hover:bg-[#273145] rounded text-[11px] font-medium text-slate-200 inline-flex items-center gap-1 cursor-pointer"
-            >
-              <RotateCcw className="w-3 h-3" />
-              Reset
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleRequestHint}
+                disabled={chessState.status !== 'active'}
+                className="px-2 py-1 bg-sky-500/20 hover:bg-sky-500/30 disabled:opacity-40 border border-sky-400/30 rounded text-[11px] font-semibold text-sky-300 inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Lightbulb className="w-3 h-3" />
+                Hint
+              </button>
+              <button
+                type="button"
+                onClick={resetLocalMatch}
+                className="px-2.5 py-1 bg-[#1D2534] hover:bg-[#273145] rounded text-[11px] font-medium text-slate-200 inline-flex items-center gap-1 cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Reset
+              </button>
+            </div>
           </div>
         )}
+
+        {/* Position Evaluation & Optional Time Control (AI / Local) */}
+        <div className="bg-[#0E131D] border border-white/10 rounded-xl p-3 flex flex-col gap-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-[11px] uppercase tracking-wider text-slate-400">Evaluation</span>
+            <span className="font-mono font-bold text-slate-100 tabular-nums">
+              {advantage.label}
+              {hintSquares ? ` · Suggested: ${hintSquares.san}` : ''}
+            </span>
+          </div>
+          <div className="h-2.5 rounded bg-[#232A38] overflow-hidden flex border border-white/10">
+            <div
+              className="h-full bg-[#F4ECDD] transition-all duration-300"
+              style={{ width: `${advantage.whitePercent}%` }}
+            />
+          </div>
+
+          {playMode !== 'online' && (
+            <div className="pt-2 border-t border-white/10 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] uppercase tracking-wider text-slate-400 inline-flex items-center gap-1">
+                  <Clock className="w-3 h-3" />
+                  Clock
+                </span>
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { id: 'untimed', label: 'Off' },
+                      { id: 'blitz3', label: '3m' },
+                      { id: 'rapid10', label: '10m' },
+                    ] as { id: TimeControl; label: string }[]
+                  ).map((tc) => (
+                    <button
+                      key={tc.id}
+                      type="button"
+                      onClick={() => setTimeControl(tc.id)}
+                      className={`px-2 py-0.5 text-[11px] rounded font-medium cursor-pointer ${
+                        timeControl === tc.id
+                          ? 'arcade-accent-btn font-semibold'
+                          : 'bg-[#19202D] text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {tc.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {timeControl !== 'untimed' && (
+                <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                  <div
+                    className={`px-2.5 py-1.5 rounded-lg border flex items-center justify-between ${
+                      chessState.turn === 'w' && chessState.status === 'active'
+                        ? 'bg-[#F4ECDD]/12 border-amber-400/50 text-white'
+                        : 'bg-[#141A26] border-white/10 text-slate-400'
+                    }`}
+                  >
+                    <span>White</span>
+                    <span className="font-bold tabular-nums">{formatClock(whiteClockSec)}</span>
+                  </div>
+                  <div
+                    className={`px-2.5 py-1.5 rounded-lg border flex items-center justify-between ${
+                      chessState.turn === 'b' && chessState.status === 'active'
+                        ? 'bg-amber-500/12 border-amber-400/50 text-white'
+                        : 'bg-[#141A26] border-white/10 text-slate-400'
+                    }`}
+                  >
+                    <span>Black</span>
+                    <span className="font-bold tabular-nums">{formatClock(blackClockSec)}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         {playMode === 'online' && (
           <div className="pb-3 border-b border-white/10 flex flex-col gap-2.5">
@@ -1485,14 +1738,24 @@ export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: G
                     <div className="text-[10px] uppercase tracking-wider text-slate-400">Room Code</div>
                     <div className="font-mono text-sm font-bold text-amber-400">{activeMatch.roomCode}</div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCopyCode(activeMatch.roomCode)}
-                    className="px-2.5 py-1.5 bg-[#1B2334] hover:bg-[#253047] rounded-lg text-[11px] font-medium text-slate-200 inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Copy className="w-3 h-3" />
-                    {copiedCode ? 'Copied' : 'Copy'}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyCode(activeMatch.roomCode, 'code')}
+                      className="px-2 py-1.5 bg-[#1B2334] hover:bg-[#253047] rounded-lg text-[11px] font-medium text-slate-200 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      {copiedCode === 'code' ? 'Copied' : 'Code'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyCode(activeMatch.roomCode, 'link')}
+                      className="px-2 py-1.5 bg-[#1B2334] hover:bg-[#253047] rounded-lg text-[11px] font-medium text-slate-200 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Link2 className="w-3 h-3" />
+                      {copiedCode === 'link' ? 'Copied' : 'Invite'}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-white/10">
@@ -1511,29 +1774,40 @@ export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: G
                 </div>
 
                 <div className="flex gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => void handleResignOrLeave()}
-                    className="flex-1 py-1.5 px-2.5 bg-[#26171C] hover:bg-red-900/70 border border-red-400/25 rounded-lg text-[11px] font-semibold text-red-200 inline-flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <Shield className="w-3 h-3" />
-                    {activeMatch.status === 'active'
-                      ? 'Resign'
-                      : activeMatch.status === 'waiting' && activeMatch.createdBy === user.uid
-                      ? 'Cancel Room'
-                      : 'Leave Table'}
-                  </button>
-                  {activeMatch.status === 'finished' && (
+                  {activeMatch.status !== 'finished' ? (
                     <button
                       type="button"
-                      onClick={() => {
-                        setActiveMatchId(null);
-                        setActiveMatch(null);
-                      }}
-                      className="flex-1 py-1.5 px-2.5 bg-amber-500 text-[#0B0E14] rounded-lg text-[11px] font-bold cursor-pointer"
+                      onClick={() => void handleResignOrLeave()}
+                      className="flex-1 py-1.5 px-2.5 bg-[#26171C] hover:bg-red-900/70 border border-red-400/25 rounded-lg text-[11px] font-semibold text-red-200 inline-flex items-center justify-center gap-1 cursor-pointer"
                     >
-                      Lobby
+                      <Shield className="w-3 h-3" />
+                      {activeMatch.status === 'active'
+                        ? 'Resign'
+                        : activeMatch.createdBy === user.uid
+                        ? 'Cancel Room'
+                        : 'Leave Table'}
                     </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={lobbyBusy}
+                        onClick={() => void handleCreateRoom()}
+                        className="flex-1 py-1.5 px-2.5 bg-amber-500 hover:bg-amber-400 text-[#0B0E14] rounded-lg text-[11px] font-bold cursor-pointer"
+                      >
+                        Rematch Room
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveMatchId(null);
+                          setActiveMatch(null);
+                        }}
+                        className="flex-1 py-1.5 px-2.5 bg-[#1B2334] hover:bg-[#253047] text-slate-200 rounded-lg text-[11px] font-semibold cursor-pointer"
+                      >
+                        Lobby
+                      </button>
+                    </>
                   )}
                 </div>
               </div>

@@ -55,12 +55,17 @@ export function BowlingAlley3D({ phase, runId, onGameOver }: BowlingAlley3DProps
   phaseRef.current = phase;
   const onGameOverRef = useRef(onGameOver);
   onGameOverRef.current = onGameOver;
+  const [playerCount, setPlayerCount] = useState<1 | 2>(1);
+  const playerCountRef = useRef<1 | 2>(playerCount);
+  playerCountRef.current = playerCount;
 
   const [hud, setHud] = useState({
     frame: 1,
     totalFrames: 6,
     ballNum: 1,
+    activePlayer: 1,
     score: 0,
+    p2Score: 0,
     pinsStanding: 10,
     power: 0,
     hookSpin: 0,
@@ -412,10 +417,11 @@ export function BowlingAlley3D({ phase, runId, onGameOver }: BowlingAlley3DProps
     const totalFrames = 6;
     let frame = 1;
     let ballNum = 1;
-    let totalScore = 0;
+    let activePlayer = 0; // 0 = P1, 1 = P2
+    const playerScores = [0, 0];
     let prevRollPins = 0;
-    let strikeMult = 0;
-    let spareBonus = false;
+    const strikeMults = [0, 0];
+    const spareBonuses = [false, false];
     let rolling = false;
     let settleTimer = 0;
 
@@ -468,10 +474,14 @@ export function BowlingAlley3D({ phase, runId, onGameOver }: BowlingAlley3DProps
     const resetRun = () => {
       frame = 1;
       ballNum = 1;
-      totalScore = 0;
+      activePlayer = 0;
+      playerScores[0] = 0;
+      playerScores[1] = 0;
       prevRollPins = 0;
-      strikeMult = 0;
-      spareBonus = false;
+      strikeMults[0] = 0;
+      strikeMults[1] = 0;
+      spareBonuses[0] = false;
+      spareBonuses[1] = false;
       aimX = 0;
       hookSpin = 0;
       chargePower = 0;
@@ -483,7 +493,9 @@ export function BowlingAlley3D({ phase, runId, onGameOver }: BowlingAlley3DProps
         frame: 1,
         totalFrames,
         ballNum: 1,
+        activePlayer: 1,
         score: 0,
+        p2Score: 0,
         pinsStanding: 10,
         power: 0,
         hookSpin: 0,
@@ -496,15 +508,29 @@ export function BowlingAlley3D({ phase, runId, onGameOver }: BowlingAlley3DProps
     const finishSeries = () => {
       if (ended) return;
       ended = true;
+      const is2P = playerCountRef.current === 2;
+      const p1 = playerScores[0];
+      const p2 = playerScores[1];
+      const best = is2P ? Math.max(p1, p2) : p1;
+      const winnerLabel =
+        p1 > p2 ? `Player 1 Wins ${p1}–${p2}` : p2 > p1 ? `Player 2 Wins ${p2}–${p1}` : `Tie Series ${p1}–${p2}`;
       onGameOverRef.current({
-        score: totalScore,
-        won: totalScore >= 85,
-        summaryLabel: `6-Frame Midnight Series finished with ${totalScore} points`,
-        metrics: [
-          { label: 'Score', value: `${totalScore}` },
-          { label: 'Frames', value: `${totalFrames}` },
-          { label: 'Rating', value: totalScore >= 110 ? 'Pro' : totalScore >= 80 ? 'Clean' : 'Warmup' },
-        ],
+        score: best,
+        won: is2P ? p1 !== p2 : p1 >= 85,
+        summaryLabel: is2P
+          ? `2P 6-Frame Series: ${winnerLabel}`
+          : `6-Frame Midnight Series finished with ${p1} points`,
+        metrics: is2P
+          ? [
+              { label: 'P1 Score', value: `${p1}` },
+              { label: 'P2 Score', value: `${p2}` },
+              { label: 'Winner', value: p1 > p2 ? 'P1' : p2 > p1 ? 'P2' : 'Draw' },
+            ]
+          : [
+              { label: 'Score', value: `${p1}` },
+              { label: 'Frames', value: `${totalFrames}` },
+              { label: 'Rating', value: p1 >= 110 ? 'Pro' : p1 >= 80 ? 'Clean' : 'Warmup' },
+            ],
       });
     };
 
@@ -664,39 +690,51 @@ export function BowlingAlley3D({ phase, runId, onGameOver }: BowlingAlley3DProps
           const totalDownNow = pins.filter((p) => p.down).length;
           const rolledThisBall = totalDownNow - prevRollPins;
           let bonus = 0;
-          if (spareBonus) {
+          if (spareBonuses[activePlayer]) {
             bonus += rolledThisBall;
-            spareBonus = false;
+            spareBonuses[activePlayer] = false;
           }
-          if (strikeMult > 0) {
+          if (strikeMults[activePlayer] > 0) {
             bonus += rolledThisBall;
-            strikeMult--;
+            strikeMults[activePlayer]--;
           }
-          totalScore += rolledThisBall + bonus;
+          playerScores[activePlayer] += rolledThisBall + bonus;
 
-          let nextMsg = `Knocked ${rolledThisBall} pins`;
-          if (ballNum === 1 && totalDownNow === 10) {
-            nextMsg = 'STRIKE!';
-            strikeMult = 2;
-            soundEngine.play('win');
-            frame++;
+          const pLabel = playerCountRef.current === 2 ? `P${activePlayer + 1} ` : '';
+          let nextMsg = `${pLabel}Knocked ${rolledThisBall} pins`;
+
+          const advanceTurn = () => {
+            if (playerCountRef.current === 2) {
+              if (activePlayer === 0) {
+                activePlayer = 1;
+              } else {
+                activePlayer = 0;
+                frame++;
+              }
+            } else {
+              frame++;
+            }
             ballNum = 1;
             prevRollPins = 0;
             resetPins();
+          };
+
+          if (ballNum === 1 && totalDownNow === 10) {
+            nextMsg = `${pLabel}STRIKE!`;
+            strikeMults[activePlayer] = 2;
+            soundEngine.play('win');
+            advanceTurn();
           } else if (ballNum === 1) {
             ballNum = 2;
             prevRollPins = totalDownNow;
             clearFallenPins();
           } else {
             if (totalDownNow === 10) {
-              nextMsg = 'SPARE!';
-              spareBonus = true;
+              nextMsg = `${pLabel}SPARE!`;
+              spareBonuses[activePlayer] = true;
               soundEngine.play('win');
             }
-            frame++;
-            ballNum = 1;
-            prevRollPins = 0;
-            resetPins();
+            advanceTurn();
           }
 
           resetBall();
@@ -718,7 +756,9 @@ export function BowlingAlley3D({ phase, runId, onGameOver }: BowlingAlley3DProps
           ...prev,
           frame: Math.min(frame, totalFrames),
           ballNum,
-          score: totalScore,
+          activePlayer: activePlayer + 1,
+          score: playerScores[0],
+          p2Score: playerScores[1],
           pinsStanding: standing,
           power: Math.round(chargePower * 100),
           hookSpin: Math.round(hookSpin * 100),
@@ -736,7 +776,7 @@ export function BowlingAlley3D({ phase, runId, onGameOver }: BowlingAlley3DProps
       window.removeEventListener('keyup', onKeyUp);
       studio.dispose();
     };
-  }, [runId]);
+  }, [runId, playerCount]);
 
   return (
     <div className="relative w-full h-full">
@@ -744,20 +784,47 @@ export function BowlingAlley3D({ phase, runId, onGameOver }: BowlingAlley3DProps
 
       {phase === 'playing' && (
         <>
-          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none flex flex-wrap gap-2">
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Frame · Ball</div>
-              <div className="font-mono text-base font-bold text-amber-400 tabular-nums">
-                F{hud.frame}/{hud.totalFrames} · B{hud.ballNum}
+          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2 pointer-events-none">
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Frame · Ball</div>
+                <div className="font-mono text-base font-bold text-amber-400 tabular-nums">
+                  F{hud.frame}/{hud.totalFrames} · B{hud.ballNum}
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                  {playerCount === 2 ? `Turn: P${hud.activePlayer}` : 'Series Score'}
+                </div>
+                <div className="font-mono text-base font-bold text-white tabular-nums">
+                  {playerCount === 2 ? `P1 ${hud.score} · P2 ${hud.p2Score}` : hud.score}
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Status</div>
+                <div className="font-mono text-xs font-semibold text-cyan-300">{hud.statusText}</div>
               </div>
             </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Series Score</div>
-              <div className="font-mono text-base font-bold text-white tabular-nums">{hud.score}</div>
-            </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Status</div>
-              <div className="font-mono text-xs font-semibold text-cyan-300">{hud.statusText}</div>
+
+            <div className="pointer-events-auto flex items-center gap-1 p-1 bg-[#0E131D]/90 border border-white/15 rounded-lg w-fit">
+              <button
+                type="button"
+                onClick={() => setPlayerCount(1)}
+                className={`px-2.5 py-1 text-[11px] font-semibold rounded cursor-pointer ${
+                  playerCount === 1 ? 'arcade-accent-btn' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                1P Solo
+              </button>
+              <button
+                type="button"
+                onClick={() => setPlayerCount(2)}
+                className={`px-2.5 py-1 text-[11px] font-semibold rounded cursor-pointer ${
+                  playerCount === 2 ? 'arcade-accent-btn' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                2P Pass &amp; Play
+              </button>
             </div>
           </div>
 

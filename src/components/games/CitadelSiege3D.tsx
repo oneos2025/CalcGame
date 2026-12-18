@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { soundEngine } from '../../utils/audio';
+import { triggerGamepadRumble } from '../../utils/gamepad';
 import {
   addThreePointLighting,
   createGridTileTexture,
@@ -25,13 +26,30 @@ interface CitadelSiege3DProps {
   onGameOver: (outcome: RunOutcome) => void;
 }
 
-type TowerType = 'cannon' | 'frost' | 'tesla';
+type TowerType = 'cannon' | 'frost' | 'tesla' | 'railgun';
+type ToolMode = TowerType | 'sell';
 
 const TOWER_COST: Record<TowerType, number> = {
   cannon: 80,
   frost: 100,
   tesla: 140,
+  railgun: 175,
 };
+
+function getTowerRange(type: TowerType, level: number): number {
+  if (type === 'railgun') return 19.5 + level * 2.0;
+  if (type === 'tesla') return 12.5 + level * 1.2;
+  if (type === 'cannon') return 11.5 + level * 1.2;
+  return 10.0 + level * 1.2;
+}
+
+function getTowerInvestment(type: TowerType, level: number): number {
+  let total = TOWER_COST[type];
+  for (let lv = 1; lv < level; lv++) {
+    total += Math.round(TOWER_COST[type] * (0.85 * lv));
+  }
+  return total;
+}
 
 interface PadSlot {
   id: number;
@@ -51,8 +69,10 @@ interface Creeper {
   maxHp: number;
   speed: number;
   slowTimer: number;
+  freezeBoost: boolean;
   reward: number;
   armored: boolean;
+  boss: boolean;
   active: boolean;
 }
 
@@ -64,6 +84,7 @@ interface TowerShot {
   targetIdx: number;
   damage: number;
   slows: boolean;
+  piercing: boolean;
   speed: number;
   active: boolean;
 }
@@ -98,7 +119,14 @@ const PAD_COORDS: [number, number][] = [
 function buildTurretMesh(type: TowerType, level: number): THREE.Group {
   const g = new THREE.Group();
   const stoneMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.65, metalness: 0.3 });
-  const accentColor = type === 'cannon' ? 0xf59e0b : type === 'frost' ? 0x38bdf8 : 0xa855f7;
+  const accentColor =
+    type === 'cannon'
+      ? 0xf59e0b
+      : type === 'frost'
+      ? 0x38bdf8
+      : type === 'tesla'
+      ? 0xa855f7
+      : 0xf43f5e;
   const accentMat = new THREE.MeshStandardMaterial({
     color: accentColor,
     roughness: 0.22,
@@ -154,7 +182,7 @@ function buildTurretMesh(type: TowerType, level: number): THREE.Group {
       g.add(shard);
     }
     g.add(crystal, ring);
-  } else {
+  } else if (type === 'tesla') {
     const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.48, 1.75, 14), stoneMat);
     spire.position.y = 1.9;
     for (const cy of [1.65, 2.02, 2.38]) {
@@ -167,6 +195,26 @@ function buildTurretMesh(type: TowerType, level: number): THREE.Group {
     orb.name = 'head';
     orb.position.y = 2.95;
     g.add(spire, orb);
+  } else {
+    // High-velocity Railgun Sniper Turret
+    const riser = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.56, 1.1, 14), stoneMat);
+    riser.position.y = 1.65;
+    g.add(riser);
+
+    const head = new THREE.Group();
+    head.name = 'head';
+    head.position.y = 2.28;
+    const breech = new THREE.Mesh(createBeveledBox(0.92, 0.56, 1.38, 0.1, 2), stoneMat);
+    for (const rx of [-0.22, 0.22]) {
+      const rail = new THREE.Mesh(createBeveledBox(0.14, 0.16, 2.4, 0.03, 1), accentMat);
+      rail.position.set(rx, 0.06, 0.85);
+      head.add(rail);
+    }
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 2.15, 10), accentMat);
+    core.rotation.x = Math.PI * 0.5;
+    core.position.set(0, 0.06, 0.9);
+    head.add(breech, core);
+    g.add(head);
   }
 
   return g;
@@ -222,11 +270,13 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
   const onGameOverRef = useRef(onGameOver);
   onGameOverRef.current = onGameOver;
 
-  const [selectedType, setSelectedType] = useState<TowerType>('cannon');
-  const selectedTypeRef = useRef<TowerType>('cannon');
-  selectedTypeRef.current = selectedType;
+  const [selectedTool, setSelectedTool] = useState<ToolMode>('cannon');
+  const selectedToolRef = useRef<ToolMode>('cannon');
+  selectedToolRef.current = selectedTool;
 
   const triggerNextWaveRef = useRef<() => void>(() => {});
+  const triggerMeteorRef = useRef<() => void>(() => {});
+  const triggerFreezeRef = useRef<() => void>(() => {});
 
   const [hud, setHud] = useState({
     gold: 200,
@@ -234,7 +284,12 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
     wave: 1,
     score: 0,
     totalWaves: 7,
-    hint: 'Click any stone foundation pad to build or upgrade a tower',
+    canCallWave: false,
+    meteorCd: 0,
+    freezeCd: 0,
+    warlordHp: 0,
+    warlordMaxHp: 0,
+    hint: 'Click any stone pad to build, upgrade, or hover for range',
   });
 
   useEffect(() => {
@@ -501,11 +556,50 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
       };
     });
 
-    // Articulated Armored Enemy Raiders (replacing BoxGeometry creepers)
+    // 3D Range Preview Ring & Orbital Meteor Shockwave Ring
+    const rangeRingMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.48,
+      side: THREE.DoubleSide,
+    });
+    const rangeRing = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.0, 48), rangeRingMat);
+    rangeRing.rotation.x = -Math.PI * 0.5;
+    rangeRing.position.y = 0.28;
+    rangeRing.visible = false;
+    scene.add(rangeRing);
+
+    const meteorRingMat = new THREE.MeshBasicMaterial({
+      color: 0xf97316,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+    const meteorRing = new THREE.Mesh(new THREE.RingGeometry(0.82, 1.0, 40), meteorRingMat);
+    meteorRing.rotation.x = -Math.PI * 0.5;
+    meteorRing.position.y = 0.45;
+    meteorRing.visible = false;
+    scene.add(meteorRing);
+
+    // Articulated Armored Enemy Raiders + Siege Warlord Crown Crest
     const creepers: Creeper[] = [];
     for (let i = 0; i < 24; i++) {
       const armored = i % 3 === 2;
       const g = buildRaiderModel(armored, !isSoftwareGl);
+      const crown = new THREE.Mesh(
+        new THREE.ConeGeometry(0.32, 0.52, 5),
+        new THREE.MeshStandardMaterial({
+          color: 0xfbbf24,
+          emissive: 0xd97706,
+          emissiveIntensity: 0.85,
+          roughness: 0.25,
+          metalness: 0.8,
+        })
+      );
+      crown.name = 'warlordCrown';
+      crown.position.y = 1.9;
+      crown.visible = false;
+      g.add(crown);
       g.visible = false;
       scene.add(g);
       creepers.push({
@@ -515,15 +609,17 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
         maxHp: 40,
         speed: 4.5,
         slowTimer: 0,
+        freezeBoost: false,
         reward: 22,
         armored,
+        boss: false,
         active: false,
       });
     }
 
     const shots: TowerShot[] = [];
     const shotGeo = new THREE.SphereGeometry(0.26, 12, 10);
-    for (let i = 0; i < 28; i++) {
+    for (let i = 0; i < 32; i++) {
       const m = new THREE.Mesh(shotGeo, new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
       m.visible = false;
       scene.add(m);
@@ -535,12 +631,13 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
         targetIdx: -1,
         damage: 15,
         slows: false,
+        piercing: false,
         speed: 26,
         active: false,
       });
     }
 
-    const particles = createParticlePool(scene, 120);
+    const particles = createParticlePool(scene, 140);
 
     const camera = new THREE.PerspectiveCamera(48, 1, 0.5, 480);
     camera.position.set(0, 29, 28);
@@ -584,16 +681,65 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
     const totalWaves = 7;
     let score = 0;
     let waveQueue = 0;
+    let bossPending = false;
     let spawnTimer = 0;
     let waveBreak = 3.0;
+    let meteorCd = 0;
+    let freezeCd = 0;
+    let meteorWaveTimer = 0;
     let hudTimer = 0;
     let ended = false;
+    let lastBossMusic = false;
+    let hoveredPadId = -1;
+
+    const showPadRange = (p: PadSlot) => {
+      const tool = selectedToolRef.current;
+      const previewType: TowerType = p.type ?? (tool === 'sell' ? 'cannon' : tool);
+      const previewLevel = p.type ? p.level : 1;
+      const r = getTowerRange(previewType, previewLevel);
+      rangeRing.position.set(p.x, 0.28, p.z);
+      rangeRing.scale.setScalar(r);
+      rangeRingMat.color.setHex(
+        tool === 'sell' && p.type
+          ? 0xef4444
+          : previewType === 'cannon'
+          ? 0xf59e0b
+          : previewType === 'frost'
+          ? 0x38bdf8
+          : previewType === 'tesla'
+          ? 0xa855f7
+          : 0xf43f5e
+      );
+      rangeRing.visible = true;
+    };
 
     const buildOnPad = (padId: number) => {
       const p = pads[padId];
       if (!p) return;
+      const tool = selectedToolRef.current;
+
+      if (tool === 'sell') {
+        if (!p.type) {
+          setHud((h) => ({ ...h, hint: 'Select a built tower pad to sell (+70% refund)' }));
+          return;
+        }
+        const refund = Math.round(getTowerInvestment(p.type, p.level) * 0.7);
+        gold += refund;
+        if (p.towerGroup) scene.remove(p.towerGroup);
+        p.towerGroup = null;
+        const soldName = p.type.toUpperCase();
+        p.type = null;
+        p.level = 0;
+        rangeRing.visible = false;
+        particles.spawn(p.x, 1.2, p.z, (Math.random() - 0.5) * 4, 5, (Math.random() - 0.5) * 4, 0x34d399, 0.9, 0.4);
+        soundEngine.play('collect');
+        triggerGamepadRumble('light');
+        setHud((h) => ({ ...h, gold, hint: `Sold ${soldName} for +${refund}g` }));
+        return;
+      }
+
       if (!p.type) {
-        const chosen = selectedTypeRef.current;
+        const chosen = tool;
         const cost = TOWER_COST[chosen];
         if (gold < cost) {
           setHud((h) => ({ ...h, hint: `Need ${cost}g for ${chosen} tower` }));
@@ -607,6 +753,8 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
         p.towerGroup.position.set(p.x, 0.3, p.z);
         scene.add(p.towerGroup);
         soundEngine.play('collect');
+        triggerGamepadRumble('light');
+        showPadRange(p);
         setHud((h) => ({ ...h, gold, hint: `Built ${chosen.toUpperCase()} Lv.1` }));
       } else if (p.level < 3) {
         const upgCost = Math.round(TOWER_COST[p.type] * (0.85 * p.level));
@@ -623,7 +771,12 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
         p.towerGroup.scale.setScalar(1 + (p.level - 1) * 0.12);
         scene.add(p.towerGroup);
         soundEngine.play('win');
+        triggerGamepadRumble('boost');
+        showPadRange(p);
         setHud((h) => ({ ...h, gold, hint: `Upgraded ${p.type?.toUpperCase()} to Lv.${p.level}` }));
+      } else {
+        showPadRange(p);
+        setHud((h) => ({ ...h, hint: `${p.type?.toUpperCase()} is MAX Lv.3 (use Sell to swap)` }));
       }
     };
 
@@ -632,6 +785,23 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
     let downPos = { x: 0, y: 0 };
     const onPointerDown = (e: PointerEvent) => {
       downPos = { x: e.clientX, y: e.clientY };
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (phaseRef.current !== 'playing') return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObjects(pads.map((p) => p.padMesh), false);
+      if (hits.length > 0) {
+        const padId = hits[0].object.userData.padId as number;
+        hoveredPadId = padId;
+        showPadRange(pads[padId]);
+      } else if (hoveredPadId !== -1) {
+        hoveredPadId = -1;
+        rangeRing.visible = false;
+      }
     };
     const onPointerUp = (e: PointerEvent) => {
       if (phaseRef.current !== 'playing') return;
@@ -648,20 +818,124 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
       }
     };
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
 
     const startWave = (w: number) => {
       waveQueue = 5 + w * 2;
+      bossPending = w === 5 || w === 7;
       spawnTimer = 0.2;
     };
 
     triggerNextWaveRef.current = () => {
-      if (waveBreak > 0 && waveQueue === 0) {
+      if (waveBreak > 0 && waveBreak < 900 && waveQueue === 0 && !ended) {
         waveBreak = 0;
         gold += 20;
-        startWave(wave);
+        soundEngine.play('collect');
+        triggerGamepadRumble('light');
+        if (wave === 1 && score === 0) {
+          startWave(1);
+        } else if (wave < totalWaves) {
+          wave++;
+          score += 180;
+          startWave(wave);
+        }
+        waveBreak = 999;
+        setHud((h) => ({ ...h, gold, canCallWave: false, hint: `Wave ${wave} summoned early (+20g)` }));
       }
     };
+
+    triggerMeteorRef.current = () => {
+      if (phaseRef.current !== 'playing' || ended) return;
+      if (meteorCd > 0) {
+        setHud((h) => ({ ...h, hint: `Meteor Strike recharging (${Math.ceil(meteorCd)}s)` }));
+        return;
+      }
+      if (gold < 60) {
+        soundEngine.play('hit');
+        setHud((h) => ({ ...h, hint: 'Need 60g for Meteor Strike' }));
+        return;
+      }
+      let targetCreeper: Creeper | null = null;
+      for (const c of creepers) {
+        if (c.active && (!targetCreeper || c.t > targetCreeper.t)) targetCreeper = c;
+      }
+      if (!targetCreeper) {
+        setHud((h) => ({ ...h, hint: 'No active raiders in the field for Meteor Strike' }));
+        return;
+      }
+      gold -= 60;
+      meteorCd = 12;
+      const mx = targetCreeper.mesh.position.x;
+      const mz = targetCreeper.mesh.position.z;
+      meteorRing.position.set(mx, 0.45, mz);
+      meteorRing.scale.setScalar(1.2);
+      meteorWaveTimer = 0.55;
+      meteorRing.visible = true;
+
+      let hits = 0;
+      for (const c of creepers) {
+        if (!c.active) continue;
+        const d = Math.hypot(c.mesh.position.x - mx, c.mesh.position.z - mz);
+        if (d <= 7.8) {
+          c.hp -= c.boss ? 85 : 105;
+          hits++;
+          particles.spawn(c.mesh.position.x, 1.4, c.mesh.position.z, (Math.random() - 0.5) * 8, 7, (Math.random() - 0.5) * 8, 0xf97316, 1.0, 0.45);
+          if (c.hp <= 0) {
+            c.active = false;
+            c.mesh.visible = false;
+            gold += c.reward;
+            score += c.reward * 5;
+          }
+        }
+      }
+      for (let i = 0; i < 16; i++) {
+        const ang = (i / 16) * Math.PI * 2;
+        particles.spawn(mx, 1.1, mz, Math.cos(ang) * 7, 5 + Math.random() * 4, Math.sin(ang) * 7, 0xfbbf24, 1.1, 0.5);
+      }
+      soundEngine.play('hit');
+      triggerGamepadRumble('explosion');
+      setHud((h) => ({ ...h, gold, meteorCd: 12, hint: `Meteor Strike hit ${hits} raiders!` }));
+    };
+
+    triggerFreezeRef.current = () => {
+      if (phaseRef.current !== 'playing' || ended) return;
+      if (freezeCd > 0) {
+        setHud((h) => ({ ...h, hint: `Chrono Freeze recharging (${Math.ceil(freezeCd)}s)` }));
+        return;
+      }
+      if (gold < 45) {
+        soundEngine.play('hit');
+        setHud((h) => ({ ...h, hint: 'Need 45g for Chrono Freeze' }));
+        return;
+      }
+      gold -= 45;
+      freezeCd = 14;
+      let chilled = 0;
+      for (const c of creepers) {
+        if (!c.active) continue;
+        c.slowTimer = Math.max(c.slowTimer, 5.0);
+        c.freezeBoost = true;
+        chilled++;
+        particles.spawn(c.mesh.position.x, 1.2, c.mesh.position.z, (Math.random() - 0.5) * 3, 4, (Math.random() - 0.5) * 3, 0x38bdf8, 0.9, 0.5);
+      }
+      soundEngine.play('win');
+      triggerGamepadRumble('boost');
+      setHud((h) => ({ ...h, gold, freezeCd: 14, hint: `Chrono Freeze chilled ${chilled} raiders for 5s!` }));
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (phaseRef.current !== 'playing') return;
+      const k = e.key.toLowerCase();
+      if (k === 'q') triggerMeteorRef.current();
+      else if (k === 'e') triggerFreezeRef.current();
+      else if (k === '1') setSelectedTool('cannon');
+      else if (k === '2') setSelectedTool('frost');
+      else if (k === '3') setSelectedTool('tesla');
+      else if (k === '4') setSelectedTool('railgun');
+      else if (k === 'x') setSelectedTool('sell');
+    };
+    window.addEventListener('keydown', onKeyDown);
 
     const resetRun = () => {
       gold = 200;
@@ -669,8 +943,15 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
       wave = 1;
       score = 0;
       waveQueue = 0;
+      bossPending = false;
       waveBreak = 1.5;
+      meteorCd = 0;
+      freezeCd = 0;
+      meteorWaveTimer = 0;
       ended = false;
+      lastBossMusic = false;
+      rangeRing.visible = false;
+      meteorRing.visible = false;
       particles.reset();
       for (const p of pads) {
         if (p.towerGroup) scene.remove(p.towerGroup);
@@ -680,7 +961,11 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
       }
       for (const c of creepers) {
         c.active = false;
+        c.boss = false;
+        c.freezeBoost = false;
         c.mesh.visible = false;
+        const crown = c.mesh.getObjectByName('warlordCrown');
+        if (crown) crown.visible = false;
       }
       for (const s of shots) {
         s.active = false;
@@ -692,7 +977,12 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
         wave: 1,
         score: 0,
         totalWaves,
-        hint: 'Click any stone foundation pad to build or upgrade a tower',
+        canCallWave: false,
+        meteorCd: 0,
+        freezeCd: 0,
+        warlordHp: 0,
+        warlordMaxHp: 0,
+        hint: 'Click any stone pad to build, upgrade, or hover for range',
       });
     };
     resetRun();
@@ -700,6 +990,7 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
     const finishRun = (won: boolean) => {
       if (ended) return;
       ended = true;
+      soundEngine.setMusicState('strategy', 0.45);
       onGameOverRef.current({
         score: Math.round(score + gold * 2 + lives * 50),
         won,
@@ -723,9 +1014,33 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
         return;
       }
 
+      if (meteorCd > 0) meteorCd = Math.max(0, meteorCd - dt);
+      if (freezeCd > 0) freezeCd = Math.max(0, freezeCd - dt);
+      if (meteorWaveTimer > 0) {
+        meteorWaveTimer = Math.max(0, meteorWaveTimer - dt);
+        const p = 1 - meteorWaveTimer / 0.55;
+        meteorRing.scale.setScalar(1.2 + p * 7.2);
+        meteorRingMat.opacity = (1 - p) * 0.85;
+        if (meteorWaveTimer === 0) meteorRing.visible = false;
+      }
+
       let activeCreepers = 0;
+      let warlordHp = 0;
+      let warlordMaxHp = 0;
       for (const c of creepers) {
-        if (c.active) activeCreepers++;
+        if (c.active) {
+          activeCreepers++;
+          if (c.boss) {
+            warlordHp = c.hp;
+            warlordMaxHp = c.maxHp;
+          }
+        }
+      }
+
+      const bossOnField = warlordHp > 0;
+      if (bossOnField !== lastBossMusic) {
+        lastBossMusic = bossOnField;
+        soundEngine.setMusicState(bossOnField ? 'boss' : 'strategy', bossOnField ? 0.92 : 0.55);
       }
 
       if (waveQueue > 0) {
@@ -733,14 +1048,20 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
         if (spawnTimer <= 0) {
           for (const c of creepers) {
             if (!c.active) {
+              const isWarlord = bossPending && waveQueue === 1;
+              if (isWarlord) bossPending = false;
               c.active = true;
+              c.boss = isWarlord;
               c.t = 0;
               c.slowTimer = 0;
+              c.freezeBoost = false;
               const hpScale = 45 + wave * 28;
-              c.maxHp = c.armored ? hpScale * 1.7 : hpScale;
+              c.maxHp = isWarlord ? hpScale * 4.2 : c.armored ? hpScale * 1.7 : hpScale;
               c.hp = c.maxHp;
-              c.speed = (c.armored ? 3.5 : 4.8) + wave * 0.2;
-              c.reward = c.armored ? 28 : 18;
+              c.speed = isWarlord ? 3.0 + wave * 0.14 : (c.armored ? 3.5 : 4.8) + wave * 0.2;
+              c.reward = isWarlord ? 120 : c.armored ? 28 : 18;
+              const crown = c.mesh.getObjectByName('warlordCrown');
+              if (crown) crown.visible = isWarlord;
               c.mesh.visible = true;
               waveQueue--;
               spawnTimer = Math.max(0.55, 1.25 - wave * 0.08);
@@ -761,6 +1082,8 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
               wave++;
               gold += 45;
               score += 200;
+              soundEngine.play('win');
+              triggerGamepadRumble('light');
               startWave(wave);
               waveBreak = 999;
             }
@@ -773,21 +1096,27 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
       for (const c of creepers) {
         if (!c.active) continue;
         c.slowTimer = Math.max(0, c.slowTimer - dt);
-        const curSpd = c.speed * (c.slowTimer > 0 ? 0.5 : 1);
+        if (c.slowTimer === 0) c.freezeBoost = false;
+        const slowMul = c.slowTimer > 0 ? (c.freezeBoost ? 0.34 : 0.5) : 1;
+        const curSpd = c.speed * (c.boss ? Math.max(0.52, slowMul) : slowMul);
         c.t += curSpd * dt;
         if (c.t >= pathLen) {
           c.active = false;
           c.mesh.visible = false;
-          lives = Math.max(0, lives - (c.armored ? 2 : 1));
+          const crown = c.mesh.getObjectByName('warlordCrown');
+          if (crown) crown.visible = false;
+          lives = Math.max(0, lives - (c.boss ? 5 : c.armored ? 2 : 1));
           soundEngine.play('hit');
+          triggerGamepadRumble('damage');
           if (lives <= 0) finishRun(false);
           continue;
         }
         const [cx, cz, ang] = samplePath(c.t);
         c.mesh.position.set(cx, 0.14, cz);
         c.mesh.rotation.y = ang;
-        const hpRatio = THREE.MathUtils.clamp(c.hp / c.maxHp, 0.35, 1);
-        c.mesh.scale.set(1, hpRatio, 1);
+        const baseScale = c.boss ? 1.48 : 1;
+        const hpRatio = THREE.MathUtils.clamp(c.hp / c.maxHp, 0.35, 1) * baseScale;
+        c.mesh.scale.set(baseScale, hpRatio, baseScale);
       }
 
       for (const p of pads) {
@@ -796,7 +1125,7 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
         if (head && p.type === 'frost') head.rotation.y += dt * 1.8;
 
         p.cooldown -= dt;
-        const range = (p.type === 'cannon' ? 11.5 : p.type === 'frost' ? 10.0 : 12.5) + p.level * 1.2;
+        const range = getTowerRange(p.type, p.level);
 
         let bestIdx = -1;
         let bestProgress = -1;
@@ -812,24 +1141,41 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
 
         if (bestIdx >= 0) {
           const target = creepers[bestIdx];
-          if (head && p.type === 'cannon') {
+          if (head && (p.type === 'cannon' || p.type === 'railgun')) {
             head.rotation.y = Math.atan2(target.mesh.position.x - p.x, target.mesh.position.z - p.z);
           }
           if (p.cooldown <= 0) {
-            p.cooldown = p.type === 'cannon' ? 0.85 : p.type === 'frost' ? 1.05 : 0.42;
+            p.cooldown =
+              p.type === 'cannon'
+                ? 0.85
+                : p.type === 'frost'
+                ? 1.05
+                : p.type === 'tesla'
+                ? 0.42
+                : 1.52;
             for (const s of shots) {
               if (!s.active) {
                 s.active = true;
                 s.x = p.x;
-                s.y = 2.1;
+                s.y = p.type === 'railgun' ? 2.4 : 2.1;
                 s.z = p.z;
                 s.targetIdx = bestIdx;
-                s.damage = (p.type === 'cannon' ? 32 : p.type === 'frost' ? 18 : 22) * (1 + (p.level - 1) * 0.55);
+                const baseDmg =
+                  p.type === 'cannon' ? 32 : p.type === 'frost' ? 18 : p.type === 'tesla' ? 22 : 70;
+                s.damage = baseDmg * (1 + (p.level - 1) * 0.58);
                 s.slows = p.type === 'frost';
-                s.speed = p.type === 'tesla' ? 36 : 24;
+                s.piercing = p.type === 'railgun';
+                s.speed = p.type === 'railgun' ? 54 : p.type === 'tesla' ? 36 : 24;
                 (s.mesh.material as THREE.MeshBasicMaterial).color.setHex(
-                  p.type === 'cannon' ? 0xfbbf24 : p.type === 'frost' ? 0x38bdf8 : 0xc084fc
+                  p.type === 'cannon'
+                    ? 0xfbbf24
+                    : p.type === 'frost'
+                    ? 0x38bdf8
+                    : p.type === 'tesla'
+                    ? 0xc084fc
+                    : 0xf43f5e
                 );
+                s.mesh.scale.setScalar(p.type === 'railgun' ? 1.25 : 1);
                 s.mesh.position.set(s.x, s.y, s.z);
                 s.mesh.visible = true;
                 break;
@@ -854,18 +1200,34 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
         const dy = ty - s.y;
         const dz = tz - s.z;
         const dist = Math.hypot(dx, dy, dz);
-        if (dist < 0.75) {
+        if (dist < 0.85) {
           s.active = false;
           s.mesh.visible = false;
-          target.hp -= s.damage;
-          if (s.slows) target.slowTimer = 2.4;
-          particles.spawn(tx, 1.0, tz, (Math.random() - 0.5) * 6, 4, (Math.random() - 0.5) * 6, 0xfbbf24, 0.75, 0.3);
+          const armorBonus = s.piercing && (target.armored || target.boss) ? 1.35 : 1;
+          target.hp -= s.damage * armorBonus;
+          if (s.slows) target.slowTimer = Math.max(target.slowTimer, 2.4);
+          particles.spawn(
+            tx,
+            1.0,
+            tz,
+            (Math.random() - 0.5) * 6,
+            4,
+            (Math.random() - 0.5) * 6,
+            s.piercing ? 0xf43f5e : 0xfbbf24,
+            0.75,
+            0.3
+          );
           if (target.hp <= 0) {
+            const wasBoss = target.boss;
             target.active = false;
+            target.boss = false;
             target.mesh.visible = false;
+            const crown = target.mesh.getObjectByName('warlordCrown');
+            if (crown) crown.visible = false;
             gold += target.reward;
             score += target.reward * 5;
-            soundEngine.play('collect');
+            soundEngine.play(wasBoss ? 'win' : 'collect');
+            if (wasBoss) triggerGamepadRumble('explosion');
           }
         } else {
           s.x += (dx / dist) * s.speed * dt;
@@ -880,12 +1242,18 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
       hudTimer += dt;
       if (hudTimer >= 0.1) {
         hudTimer = 0;
+        const canCallWave = waveBreak > 0 && waveBreak < 900 && waveQueue === 0 && activeCreepers === 0 && wave < totalWaves;
         setHud((prev) => ({
           ...prev,
           gold,
           lives,
           wave: Math.min(wave, totalWaves),
           score: Math.round(score),
+          canCallWave,
+          meteorCd: Math.ceil(meteorCd),
+          freezeCd: Math.ceil(freezeCd),
+          warlordHp: Math.max(0, Math.round(warlordHp)),
+          warlordMaxHp: Math.round(warlordMaxHp),
         }));
       }
 
@@ -896,7 +1264,9 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
       stopLoop();
       ro.disconnect();
       controls.dispose();
+      window.removeEventListener('keydown', onKeyDown);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       studio.dispose();
     };
@@ -925,23 +1295,88 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
             </div>
           </div>
 
-          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-10 flex flex-wrap items-center justify-center gap-2 bg-[#0E131D]/95 border border-white/15 rounded-xl p-2">
-            {(['cannon', 'frost', 'tesla'] as TowerType[]).map((t) => {
-              const active = selectedType === t;
-              return (
+          {hud.warlordMaxHp > 0 && (
+            <div className="fixed top-16 left-1/2 -translate-x-1/2 z-10 pointer-events-none w-64 sm:w-80 bg-[#0E131D]/92 border border-rose-400/40 rounded-lg px-3 py-1.5">
+              <div className="flex items-center justify-between text-[10px] uppercase tracking-wider font-bold text-rose-300 mb-1">
+                <span>Siege Warlord</span>
+                <span className="font-mono tabular-nums">{hud.warlordHp}/{hud.warlordMaxHp}</span>
+              </div>
+              <div className="h-2 rounded bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full bg-rose-500 transition-all duration-100"
+                  style={{ width: `${Math.max(4, Math.round((hud.warlordHp / hud.warlordMaxHp) * 100))}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Unified Bottom HUD Dock: Commander Abilities + Tower Selection */}
+          <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-2 max-w-[96vw]">
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => triggerMeteorRef.current()}
+                disabled={hud.meteorCd > 0 || hud.gold < 60}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                  hud.meteorCd > 0 || hud.gold < 60
+                    ? 'bg-[#0E131D]/90 text-slate-500 border-white/10 cursor-not-allowed'
+                    : 'bg-orange-500 hover:bg-orange-400 text-[#0A0D13] border-orange-300'
+                }`}
+              >
+                Meteor [Q] {hud.meteorCd > 0 ? `(${hud.meteorCd}s)` : '· 60g'}
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerFreezeRef.current()}
+                disabled={hud.freezeCd > 0 || hud.gold < 45}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                  hud.freezeCd > 0 || hud.gold < 45
+                    ? 'bg-[#0E131D]/90 text-slate-500 border-white/10 cursor-not-allowed'
+                    : 'bg-sky-500 hover:bg-sky-400 text-[#0A0D13] border-sky-300'
+                }`}
+              >
+                Freeze [E] {hud.freezeCd > 0 ? `(${hud.freezeCd}s)` : '· 45g'}
+              </button>
+              {hud.canCallWave && (
                 <button
-                  key={t}
                   type="button"
-                  onClick={() => setSelectedType(t)}
-                  className={`px-3 py-2 rounded-lg text-xs font-bold capitalize cursor-pointer ${
-                    active ? 'bg-amber-500 text-[#0A0D13]' : 'bg-[#182030] text-slate-200 hover:bg-[#232e44]'
-                  }`}
+                  onClick={() => triggerNextWaveRef.current()}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-[#0A0D13] border border-emerald-300 cursor-pointer"
                 >
-                  {t} ({TOWER_COST[t]}g)
+                  Next Wave (+20g)
                 </button>
-              );
-            })}
-            <span className="hidden sm:inline text-xs text-slate-400 px-2">{hud.hint}</span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-1.5 bg-[#0E131D]/95 border border-white/15 rounded-xl px-2.5 py-2">
+              {(['cannon', 'frost', 'tesla', 'railgun'] as TowerType[]).map((t) => {
+                const active = selectedTool === t;
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setSelectedTool(t)}
+                    className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold capitalize cursor-pointer ${
+                      active ? 'arcade-accent-btn' : 'bg-[#182030] text-slate-200 hover:bg-[#232e44]'
+                    }`}
+                  >
+                    {t} ({TOWER_COST[t]}g)
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setSelectedTool('sell')}
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                  selectedTool === 'sell'
+                    ? 'bg-rose-500 text-white'
+                    : 'bg-[#182030] text-rose-300 hover:bg-[#2a1b24]'
+                }`}
+              >
+                Sell (+70%)
+              </button>
+              <span className="hidden xl:inline text-xs text-slate-400 px-2">{hud.hint}</span>
+            </div>
           </div>
         </>
       )}

@@ -61,3 +61,49 @@ test('dt clamping prevents teleportation on huge frame delta', () => {
   stepIronOrbit(state, 5.0, { ...idleInput, moveX: 1, moveY: 0 });
   assert.ok(state.player.x - startX < 30);
 });
+
+test('EMP nova clears enemy bullets and damages nearby drones', () => {
+  const state = createIronOrbitState();
+  state.enemies = [];
+  const enemy = spawnEnemyAtEdge(state, 'orbiter', 0.25);
+  enemy.x = state.player.x + 120;
+  enemy.y = state.player.y;
+  state.bullets[0] = {
+    active: true,
+    fromPlayer: false,
+    x: state.player.x + 60,
+    y: state.player.y,
+    vx: -100,
+    vy: 0,
+    radius: 5,
+    life: 2,
+    damage: 1,
+  };
+  const startEmp = state.player.empCharges;
+  const ev = stepIronOrbit(state, 1 / 60, { ...idleInput, empJustPressed: true });
+  assert.equal(ev.nova, true);
+  assert.equal(state.player.empCharges, startEmp - 1);
+  assert.equal(state.bullets[0].active, false);
+  assert.ok(state.player.novaWaveTimer > 0);
+});
+
+test('wave 3 spawns a Dreadnought boss and shield absorbs impact', () => {
+  const state = createIronOrbitState();
+  state.wave = 3;
+  state.player.shieldCharges = 1;
+  state.bullets[0] = {
+    active: true,
+    fromPlayer: false,
+    x: state.player.x,
+    y: state.player.y,
+    vx: 0,
+    vy: 0,
+    radius: 6,
+    life: 2,
+    damage: 1,
+  };
+  stepIronOrbit(state, 1 / 60, idleInput);
+  assert.ok(state.enemies.some((e) => e.kind === 'boss'));
+  assert.equal(state.player.shieldCharges, 0);
+  assert.equal(state.player.hp, state.player.maxHp);
+});

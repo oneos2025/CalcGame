@@ -229,6 +229,258 @@ service cloud.firestore {
         && existing().status == 'waiting';
     }
 
+    // --- Validation Blueprint for MultiplayerRoom ---
+    function isValidMultiplayerRoom(data) {
+      return data.keys().hasAll([
+        'roomId', 'roomCode', 'gameId', 'mode', 'status', 'result', 'resultReason',
+        'createdBy', 'hostUid', 'guestUid', 'hostName', 'guestName', 'winnerUid',
+        'boardState', 'turn', 'moveCount', 'lastMove',
+        'hostScore', 'guestScore', 'hostTimeMs', 'guestTimeMs',
+        'hostSubmitted', 'guestSubmitted', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'roomId', 'roomCode', 'gameId', 'mode', 'status', 'result', 'resultReason',
+        'createdBy', 'hostUid', 'guestUid', 'hostName', 'guestName', 'winnerUid',
+        'boardState', 'turn', 'moveCount', 'lastMove',
+        'hostScore', 'guestScore', 'hostTimeMs', 'guestTimeMs',
+        'hostSubmitted', 'guestSubmitted', 'createdAt', 'updatedAt'
+      ])
+      && data.roomId is string && data.roomId.size() >= 4 && data.roomId.size() <= 24 && data.roomId.matches('^[A-Za-z0-9_\\-]+$')
+      && data.roomCode is string && data.roomCode.size() >= 4 && data.roomCode.size() <= 16 && data.roomCode.matches('^[A-Z0-9\\-]+$')
+      && data.gameId is string && isValidGameId(data.gameId)
+      && data.mode in ['turn_2p', 'score_duel']
+      && data.status in ['waiting', 'active', 'finished']
+      && data.result in ['ongoing', 'host_win', 'guest_win', 'draw']
+      && data.resultReason is string && data.resultReason.size() <= 64
+      && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+      && data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128
+      && data.guestUid is string && data.guestUid.size() <= 128
+      && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 48
+      && data.guestName is string && data.guestName.size() <= 48
+      && data.winnerUid is string && data.winnerUid.size() <= 128
+      && data.boardState is string && data.boardState.size() <= 64
+      && data.turn in ['1', '2']
+      && data.moveCount is int && data.moveCount >= 0 && data.moveCount <= 42
+      && data.lastMove is string && data.lastMove.size() <= 16
+      && data.hostScore is int && data.hostScore >= 0 && data.hostScore <= 100000000
+      && data.guestScore is int && data.guestScore >= 0 && data.guestScore <= 100000000
+      && data.hostTimeMs is int && data.hostTimeMs >= 0 && data.hostTimeMs <= 36000000
+      && data.guestTimeMs is int && data.guestTimeMs >= 0 && data.guestTimeMs <= 36000000
+      && data.hostSubmitted is bool
+      && data.guestSubmitted is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isRoomParticipant(data) {
+      return isSignedIn() && (
+        data.hostUid == request.auth.uid || data.guestUid == request.auth.uid
+      );
+    }
+
+    function isValidRoomCreate(roomId) {
+      return incoming().roomId == roomId
+        && incoming().createdBy == request.auth.uid
+        && incoming().hostUid == request.auth.uid
+        && incoming().guestUid == ''
+        && incoming().guestName == ''
+        && incoming().status == 'waiting'
+        && incoming().result == 'ongoing'
+        && incoming().resultReason == ''
+        && incoming().winnerUid == ''
+        && incoming().turn == '1'
+        && incoming().moveCount == 0
+        && incoming().lastMove == ''
+        && incoming().hostScore == 0
+        && incoming().guestScore == 0
+        && incoming().hostTimeMs == 0
+        && incoming().guestTimeMs == 0
+        && incoming().hostSubmitted == false
+        && incoming().guestSubmitted == false
+        && (
+          (incoming().mode == 'turn_2p' && incoming().gameId == 'four-line' && incoming().boardState.size() == 42)
+          || (incoming().mode == 'score_duel' && incoming().boardState == '')
+        )
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+    }
+
+    function isRoomJoinAction() {
+      return existing().status == 'waiting'
+        && existing().guestUid == ''
+        && existing().hostUid != request.auth.uid
+        && incoming().status == 'active'
+        && incoming().guestUid == request.auth.uid
+        && incoming().guestName.size() >= 1
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'guestUid', 'guestName', 'status', 'updatedAt'
+        ]);
+    }
+
+    function isRoomTurnMoveAction() {
+      return existing().mode == 'turn_2p'
+        && existing().gameId == 'four-line'
+        && existing().status == 'active'
+        && request.auth.uid == (existing().turn == '1' ? existing().hostUid : existing().guestUid)
+        && incoming().turn == (existing().turn == '1' ? '2' : '1')
+        && incoming().moveCount == existing().moveCount + 1
+        && incoming().boardState.size() == 42
+        && incoming().lastMove.size() >= 2
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'boardState', 'turn', 'moveCount', 'lastMove',
+          'status', 'result', 'resultReason', 'winnerUid', 'updatedAt'
+        ])
+        && (
+          (
+            incoming().status == 'active'
+            && incoming().result == 'ongoing'
+            && incoming().resultReason == ''
+            && incoming().winnerUid == ''
+          )
+          ||
+          (
+            incoming().status == 'finished'
+            && incoming().resultReason.size() >= 1
+            && (
+              (incoming().result == 'host_win' && incoming().winnerUid == existing().hostUid)
+              || (incoming().result == 'guest_win' && incoming().winnerUid == existing().guestUid)
+              || (incoming().result == 'draw' && incoming().winnerUid == '')
+            )
+          )
+        );
+    }
+
+    function isRoomForfeitAction() {
+      return existing().status == 'active'
+        && isRoomParticipant(existing())
+        && incoming().status == 'finished'
+        && incoming().resultReason.size() >= 1
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'result', 'resultReason', 'winnerUid', 'updatedAt'
+        ])
+        && (
+          (
+            request.auth.uid == existing().hostUid
+            && incoming().result == 'guest_win'
+            && incoming().winnerUid == existing().guestUid
+          )
+          ||
+          (
+            request.auth.uid == existing().guestUid
+            && incoming().result == 'host_win'
+            && incoming().winnerUid == existing().hostUid
+          )
+        );
+    }
+
+    function isValidDuelResolution() {
+      return incoming().status == 'finished'
+        && incoming().resultReason.size() >= 1
+        && (
+          (incoming().result == 'host_win' && incoming().winnerUid == existing().hostUid)
+          || (incoming().result == 'guest_win' && incoming().winnerUid == existing().guestUid)
+          || (incoming().result == 'draw' && incoming().winnerUid == '')
+        );
+    }
+
+    function isRoomScoreSubmitAction() {
+      return existing().mode == 'score_duel'
+        && isRoomParticipant(existing())
+        && (
+          (
+            request.auth.uid == existing().hostUid
+            && existing().status in ['waiting', 'active']
+            && existing().hostSubmitted == false
+            && incoming().hostSubmitted == true
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'hostScore', 'hostTimeMs', 'hostSubmitted',
+              'status', 'result', 'resultReason', 'winnerUid', 'updatedAt'
+            ])
+            && (
+              (
+                existing().guestSubmitted == false
+                && incoming().status == existing().status
+                && incoming().result == 'ongoing'
+                && incoming().resultReason == ''
+                && incoming().winnerUid == ''
+              )
+              ||
+              (
+                existing().guestSubmitted == true
+                && existing().status == 'active'
+                && isValidDuelResolution()
+              )
+            )
+          )
+          ||
+          (
+            request.auth.uid == existing().guestUid
+            && existing().status == 'active'
+            && existing().guestSubmitted == false
+            && incoming().guestSubmitted == true
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'guestScore', 'guestTimeMs', 'guestSubmitted',
+              'status', 'result', 'resultReason', 'winnerUid', 'updatedAt'
+            ])
+            && (
+              (
+                existing().hostSubmitted == false
+                && incoming().status == 'active'
+                && incoming().result == 'ongoing'
+                && incoming().resultReason == ''
+                && incoming().winnerUid == ''
+              )
+              ||
+              (
+                existing().hostSubmitted == true
+                && isValidDuelResolution()
+              )
+            )
+          )
+        );
+    }
+
+    match /multiplayer_rooms/{roomId} {
+      allow get: if isSignedIn() && isValidId(roomId) && (
+        existing().status == 'waiting' || isRoomParticipant(existing())
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.status == 'waiting'
+        || resource.data.hostUid == request.auth.uid
+        || resource.data.guestUid == request.auth.uid
+      );
+
+      allow create: if isSignedIn()
+        && isValidId(roomId)
+        && isValidMultiplayerRoom(incoming())
+        && isValidRoomCreate(roomId);
+
+      allow update: if isSignedIn()
+        && isValidId(roomId)
+        && isValidMultiplayerRoom(incoming())
+        && existing().status != 'finished'
+        && incoming().roomId == existing().roomId
+        && incoming().roomCode == existing().roomCode
+        && incoming().gameId == existing().gameId
+        && incoming().mode == existing().mode
+        && incoming().createdBy == existing().createdBy
+        && incoming().hostUid == existing().hostUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isRoomJoinAction()
+          || isRoomTurnMoveAction()
+          || isRoomForfeitAction()
+          || isRoomScoreSubmitAction()
+        );
+
+      allow delete: if isSignedIn()
+        && isValidId(roomId)
+        && existing().createdBy == request.auth.uid
+        && existing().status == 'waiting';
+    }
+
     // --- Validation Blueprint for UserProgress ---
     function isValidGameRecord(rec) {
       return rec is map

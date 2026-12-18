@@ -1,6 +1,6 @@
-export type EnemyKind = 'swarmer' | 'orbiter' | 'charger';
+export type EnemyKind = 'swarmer' | 'orbiter' | 'charger' | 'boss';
 export type EnemyPhase = 'chase' | 'orbit' | 'telegraph' | 'charge' | 'recover';
-export type PickupKind = 'repair' | 'overdrive';
+export type PickupKind = 'repair' | 'overdrive' | 'shield' | 'nova';
 
 export interface PlayerState {
   x: number;
@@ -11,6 +11,9 @@ export interface PlayerState {
   radius: number;
   hp: number;
   maxHp: number;
+  shieldCharges: number;
+  empCharges: number;
+  novaWaveTimer: number;
   invulnTimer: number;
   fireCooldown: number;
   dashCooldown: number;
@@ -86,6 +89,8 @@ export interface IronOrbitEvents {
   playerHurt: boolean;
   pickup: boolean;
   telegraph: boolean;
+  nova: boolean;
+  bossDefeated: boolean;
   gameOver: boolean;
 }
 
@@ -96,6 +101,7 @@ export interface IronOrbitInput {
   aimY: number;
   fireHeld: boolean;
   dashJustPressed: boolean;
+  empJustPressed?: boolean;
 }
 
 export interface IronOrbitState {
@@ -104,6 +110,7 @@ export interface IronOrbitState {
   elapsed: number;
   wave: number;
   waveTimer: number;
+  lastBossWave: number;
   score: number;
   combo: number;
   comboTimer: number;
@@ -159,6 +166,7 @@ export function createIronOrbitState(width = ARENA_WIDTH, height = ARENA_HEIGHT)
     elapsed: 0,
     wave: 1,
     waveTimer: 0,
+    lastBossWave: 0,
     score: 0,
     combo: 1,
     comboTimer: 0,
@@ -179,6 +187,9 @@ export function createIronOrbitState(width = ARENA_WIDTH, height = ARENA_HEIGHT)
       radius: 16,
       hp: 5,
       maxHp: 5,
+      shieldCharges: 0,
+      empCharges: 1,
+      novaWaveTimer: 0,
       invulnTimer: 0,
       fireCooldown: 0,
       dashCooldown: 0,
@@ -295,6 +306,12 @@ export function spawnEnemyAtEdge(state: IronOrbitState, kind: EnemyKind, edgeUni
     swarmer: { hp: 2 + hpBonus, speed: 128 * waveSpeedMult, radius: 14, phase: 'chase' as EnemyPhase },
     orbiter: { hp: 3 + hpBonus, speed: 108 * waveSpeedMult, radius: 16, phase: 'orbit' as EnemyPhase },
     charger: { hp: 4 + hpBonus, speed: 88 * waveSpeedMult, radius: 19, phase: 'chase' as EnemyPhase },
+    boss: {
+      hp: 24 + Math.floor(state.wave / 3) * 10,
+      speed: 82 * Math.min(1.35, waveSpeedMult),
+      radius: 32,
+      phase: 'orbit' as EnemyPhase,
+    },
   }[kind];
 
   const enemy: Enemy = {
@@ -331,6 +348,102 @@ function chooseWaveEnemyKind(wave: number): EnemyKind {
   return r < 0.42 ? 'swarmer' : r < 0.74 ? 'orbiter' : 'charger';
 }
 
+export function triggerEmpNova(state: IronOrbitState, events?: IronOrbitEvents): void {
+  const p = state.player;
+  p.novaWaveTimer = 0.55;
+  p.invulnTimer = Math.max(p.invulnTimer, 0.45);
+  state.trauma = Math.min(1, state.trauma + 0.55);
+  spawnBurst(state, p.x, p.y, 28, 120, 420, '#38BDF8', 4.5);
+
+  for (let i = 0; i < state.bullets.length; i++) {
+    if (!state.bullets[i].fromPlayer) {
+      state.bullets[i].active = false;
+    }
+  }
+
+  for (let i = 0; i < state.enemies.length; i++) {
+    const e = state.enemies[i];
+    if (e.dying) continue;
+    const dx = e.x - p.x;
+    const dy = e.y - p.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    if (dist <= 340) {
+      e.hp -= e.kind === 'boss' ? 5 : 4;
+      e.hitFlashTimer = 0.14;
+      e.x += (dx / dist) * (e.kind === 'boss' ? 18 : 48);
+      e.y += (dy / dist) * (e.kind === 'boss' ? 18 : 48);
+      if (e.hp <= 0) {
+        defeatEnemy(state, e, dx / dist, dy / dist, events);
+      }
+    }
+  }
+  if (events) events.nova = true;
+}
+
+function defeatEnemy(
+  state: IronOrbitState,
+  e: Enemy,
+  knockX: number,
+  knockY: number,
+  events?: IronOrbitEvents
+) {
+  const p = state.player;
+  e.dying = true;
+  e.koTimer = e.kind === 'boss' ? 0.52 : 0.28;
+  e.vx = knockX * (e.kind === 'boss' ? 80 : 190);
+  e.vy = knockY * (e.kind === 'boss' ? 80 : 190);
+  state.kills += 1;
+  if (state.kills % 12 === 0 && p.empCharges < 2) {
+    p.empCharges += 1;
+  }
+  state.combo = Math.min(8, state.combo + 1);
+  state.comboTimer = 3.2;
+  const basePts =
+    e.kind === 'boss' ? 800 : e.kind === 'charger' ? 140 : e.kind === 'orbiter' ? 110 : 80;
+  state.score += basePts * state.combo;
+  state.hitstopTimer = e.kind === 'boss' ? 0.08 : 0.035;
+  state.trauma = Math.min(1, state.trauma + (e.kind === 'boss' ? 0.72 : 0.24));
+  spawnBurst(
+    state,
+    e.x,
+    e.y,
+    e.kind === 'boss' ? 32 : 16,
+    70,
+    e.kind === 'boss' ? 360 : 260,
+    e.kind === 'boss'
+      ? '#C084FC'
+      : e.kind === 'charger'
+      ? '#FB7185'
+      : e.kind === 'orbiter'
+      ? '#38BDF8'
+      : '#F59E0B',
+    e.kind === 'boss' ? 5 : 3.8
+  );
+
+  if (e.kind === 'boss') {
+    state.pickups.push(
+      { id: state.nextEntityId++, kind: 'repair', x: e.x - 18, y: e.y, life: 12, radius: 12 },
+      { id: state.nextEntityId++, kind: 'shield', x: e.x + 18, y: e.y, life: 12, radius: 12 }
+    );
+    if (events) events.bossDefeated = true;
+  } else if (Math.random() < 0.26) {
+    const roll = Math.random();
+    let kind: PickupKind = 'overdrive';
+    if (p.hp < p.maxHp && roll < 0.36) kind = 'repair';
+    else if (p.shieldCharges < 2 && roll < 0.58) kind = 'shield';
+    else if (roll < 0.78) kind = 'nova';
+    state.pickups.push({
+      id: state.nextEntityId++,
+      kind,
+      x: e.x,
+      y: e.y,
+      life: 10,
+      radius: 12,
+    });
+  }
+  if (events) events.kill = true;
+}
+
 export function stepIronOrbit(state: IronOrbitState, rawDt: number, input: IronOrbitInput): IronOrbitEvents {
   const events: IronOrbitEvents = {
     shot: false,
@@ -340,6 +453,8 @@ export function stepIronOrbit(state: IronOrbitState, rawDt: number, input: IronO
     playerHurt: false,
     pickup: false,
     telegraph: false,
+    nova: false,
+    bossDefeated: false,
     gameOver: false,
   };
 
@@ -389,7 +504,13 @@ export function stepIronOrbit(state: IronOrbitState, rawDt: number, input: IronO
   p.fireCooldown = Math.max(0, p.fireCooldown - dt);
   p.dashCooldown = Math.max(0, p.dashCooldown - dt);
   p.overdriveTimer = Math.max(0, p.overdriveTimer - dt);
+  p.novaWaveTimer = Math.max(0, p.novaWaveTimer - dt);
   p.recoil = Math.max(0, p.recoil - dt * 8);
+
+  if (input.empJustPressed && p.empCharges > 0) {
+    p.empCharges -= 1;
+    triggerEmpNova(state, events);
+  }
 
   if (input.dashJustPressed) {
     p.dashBufferTimer = 0.12;
@@ -491,6 +612,13 @@ export function stepIronOrbit(state: IronOrbitState, rawDt: number, input: IronO
     }
     spawnBurst(state, muzzleX, muzzleY, 3, 40, 120, '#FDE68A', 2.2);
     events.shot = true;
+  }
+
+  // Spawn Dreadnought mini-boss every 3rd wave
+  const hasActiveBoss = state.enemies.some((e) => !e.dying && e.kind === 'boss');
+  if (state.wave >= 3 && state.wave % 3 === 0 && state.lastBossWave !== state.wave && !hasActiveBoss) {
+    state.lastBossWave = state.wave;
+    spawnEnemyAtEdge(state, 'boss', 0.12);
   }
 
   // Spawn pacing (multi-knob ramp: interval, max active count, enemy tier)
@@ -622,6 +750,48 @@ export function stepIronOrbit(state: IronOrbitState, rawDt: number, input: IronO
           e.phaseTimer = 1.4 + Math.random() * 0.7;
         }
       }
+    } else if (e.kind === 'boss') {
+      // Dreadnought cruiser orbits perimeter and telegraphs 7-bolt radial plasma volleys
+      const idealDist = 250;
+      const radialPush = Math.max(-1, Math.min(1, (dist - idealDist) / 90));
+      const tangX = -ny * e.orbitSign;
+      const tangY = nx * e.orbitSign;
+      if (e.phase === 'orbit') {
+        e.vx = (nx * radialPush * 0.65 + tangX * 0.9) * e.speed;
+        e.vy = (ny * radialPush * 0.65 + tangY * 0.9) * e.speed;
+        e.x = Math.max(48, Math.min(state.width - 48, e.x + e.vx * dt));
+        e.y = Math.max(48, Math.min(state.height - 48, e.y + e.vy * dt));
+        e.angle = Math.atan2(ny, nx);
+        e.phaseTimer -= dt;
+        if (e.phaseTimer <= 0) {
+          e.phase = 'telegraph';
+          e.phaseTimer = 0.62;
+          events.telegraph = true;
+        }
+      } else if (e.phase === 'telegraph') {
+        e.vx *= 0.84;
+        e.vy *= 0.84;
+        e.angle = Math.atan2(p.y - e.y, p.x - e.x);
+        e.phaseTimer -= dt;
+        if (e.phaseTimer <= 0) {
+          const baseA = Math.atan2(p.y - e.y, p.x - e.x);
+          for (let k = -3; k <= 3; k++) {
+            const shotA = baseA + k * 0.22;
+            spawnBullet(
+              state,
+              false,
+              e.x + Math.cos(shotA) * 28,
+              e.y + Math.sin(shotA) * 28,
+              Math.cos(shotA) * 270,
+              Math.sin(shotA) * 270,
+              6,
+              1
+            );
+          }
+          e.phase = 'orbit';
+          e.phaseTimer = 1.65;
+        }
+      }
     }
 
     // Enemy-player collision
@@ -659,39 +829,7 @@ export function stepIronOrbit(state: IronOrbitState, rawDt: number, input: IronO
           events.hit = true;
 
           if (e.hp <= 0) {
-            e.dying = true;
-            e.koTimer = 0.28;
-            e.vx = knockX * 190;
-            e.vy = knockY * 190;
-            state.kills += 1;
-            state.combo = Math.min(8, state.combo + 1);
-            state.comboTimer = 3.2;
-            const pts = (e.kind === 'charger' ? 140 : e.kind === 'orbiter' ? 110 : 80) * state.combo;
-            state.score += pts;
-            state.hitstopTimer = 0.035;
-            state.trauma = Math.min(1, state.trauma + 0.24);
-            spawnBurst(
-              state,
-              e.x,
-              e.y,
-              16,
-              70,
-              260,
-              e.kind === 'charger' ? '#FB7185' : e.kind === 'orbiter' ? '#38BDF8' : '#F59E0B',
-              3.8
-            );
-            // Chance to drop repair or overdrive pickup
-            if (Math.random() < 0.22) {
-              state.pickups.push({
-                id: state.nextEntityId++,
-                kind: p.hp < p.maxHp && Math.random() < 0.55 ? 'repair' : 'overdrive',
-                x: e.x,
-                y: e.y,
-                life: 9,
-                radius: 12,
-              });
-            }
-            events.kill = true;
+            defeatEnemy(state, e, knockX, knockY, events);
           }
           break;
         }
@@ -715,11 +853,24 @@ export function stepIronOrbit(state: IronOrbitState, rawDt: number, input: IronO
     if (Math.hypot(p.x - pk.x, p.y - pk.y) <= p.radius + pk.radius + 4) {
       if (pk.kind === 'repair') {
         p.hp = Math.min(p.maxHp, p.hp + 1);
+      } else if (pk.kind === 'shield') {
+        p.shieldCharges = Math.min(2, p.shieldCharges + 1);
+      } else if (pk.kind === 'nova') {
+        p.empCharges = Math.min(2, p.empCharges + 1);
+        triggerEmpNova(state, events);
       } else {
         p.overdriveTimer = 5.5;
       }
       state.score += 50;
-      spawnBurst(state, pk.x, pk.y, 12, 50, 170, pk.kind === 'repair' ? '#10B981' : '#38BDF8', 3);
+      const burstCol =
+        pk.kind === 'repair'
+          ? '#10B981'
+          : pk.kind === 'shield'
+          ? '#A855F7'
+          : pk.kind === 'nova'
+          ? '#FDE047'
+          : '#38BDF8';
+      spawnBurst(state, pk.x, pk.y, 12, 50, 170, burstCol, 3);
       state.pickups.splice(i, 1);
       events.pickup = true;
     }
@@ -730,6 +881,15 @@ export function stepIronOrbit(state: IronOrbitState, rawDt: number, input: IronO
 
 function damagePlayer(state: IronOrbitState, srcX: number, srcY: number, events: IronOrbitEvents) {
   const p = state.player;
+  if (p.shieldCharges > 0) {
+    p.shieldCharges -= 1;
+    p.invulnTimer = 0.85;
+    state.trauma = Math.min(1, state.trauma + 0.3);
+    spawnBurst(state, p.x, p.y, 16, 90, 240, '#C084FC', 3.4);
+    events.hit = true;
+    return;
+  }
+
   p.hp = Math.max(0, p.hp - 1);
   p.invulnTimer = 1.05;
   state.combo = 1;

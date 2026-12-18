@@ -260,6 +260,124 @@ export function getGamepadSummary(): GamepadSummary {
   };
 }
 
+export type RumblePreset = 'light' | 'hit' | 'explosion' | 'boost' | 'damage' | 'win';
+
+export interface RumbleEffectParams {
+  duration: number;
+  strongMagnitude: number;
+  weakMagnitude: number;
+}
+
+const RUMBLE_STORAGE_KEY = 'pavilion_arcade_rumble_v1';
+const RUMBLE_EVENT = 'pavilion-rumble-change';
+let lastRumbleTimestamp = 0;
+
+export function computeRumbleParams(preset: RumblePreset): RumbleEffectParams {
+  switch (preset) {
+    case 'light':
+      return { duration: 48, strongMagnitude: 0.08, weakMagnitude: 0.26 };
+    case 'hit':
+      return { duration: 85, strongMagnitude: 0.34, weakMagnitude: 0.48 };
+    case 'explosion':
+      return { duration: 220, strongMagnitude: 0.85, weakMagnitude: 0.65 };
+    case 'boost':
+      return { duration: 145, strongMagnitude: 0.24, weakMagnitude: 0.72 };
+    case 'damage':
+      return { duration: 270, strongMagnitude: 0.92, weakMagnitude: 0.52 };
+    case 'win':
+      return { duration: 210, strongMagnitude: 0.44, weakMagnitude: 0.76 };
+  }
+}
+
+export function isRumbleEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const raw = window.localStorage.getItem(RUMBLE_STORAGE_KEY);
+    return raw === null ? true : raw === 'true';
+  } catch {
+    return true;
+  }
+}
+
+export function setRumbleEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(RUMBLE_STORAGE_KEY, String(enabled));
+  } catch {
+    // Ignore storage access errors
+  }
+  window.dispatchEvent(new CustomEvent<boolean>(RUMBLE_EVENT, { detail: enabled }));
+}
+
+export function useRumblePreference(): [boolean, (enabled: boolean) => void] {
+  const [enabled, setEnabledState] = useState<boolean>(() => isRumbleEnabled());
+
+  useEffect(() => {
+    const onChange = (e: Event) => {
+      const next = (e as CustomEvent<boolean>).detail;
+      if (typeof next === 'boolean') setEnabledState(next);
+    };
+    window.addEventListener(RUMBLE_EVENT, onChange);
+    return () => window.removeEventListener(RUMBLE_EVENT, onChange);
+  }, []);
+
+  const update = (next: boolean) => {
+    setRumbleEnabled(next);
+    setEnabledState(next);
+  };
+
+  return [enabled, update];
+}
+
+export function triggerGamepadRumble(preset: RumblePreset): boolean {
+  if (typeof window === 'undefined' || !isRumbleEnabled()) return false;
+  const now = performance.now();
+  const minCooldown = preset === 'damage' || preset === 'explosion' || preset === 'win' ? 35 : 55;
+  if (now - lastRumbleTimestamp < minCooldown) return false;
+
+  const found = findPrimaryGamepad();
+  if (!found) return false;
+  const gp = found.gp;
+  const params = computeRumbleParams(preset);
+  lastRumbleTimestamp = now;
+
+  try {
+    const actuator = (gp as unknown as {
+      vibrationActuator?: {
+        playEffect?: (
+          type: string,
+          opts: { startDelay: number; duration: number; strongMagnitude: number; weakMagnitude: number }
+        ) => Promise<string> | void;
+      };
+      hapticActuators?: Array<{ pulse?: (value: number, duration: number) => Promise<boolean> | void }>;
+    }).vibrationActuator;
+
+    if (actuator && typeof actuator.playEffect === 'function') {
+      void Promise.resolve(
+        actuator.playEffect('dual-rumble', {
+          startDelay: 0,
+          duration: params.duration,
+          strongMagnitude: params.strongMagnitude,
+          weakMagnitude: params.weakMagnitude,
+        })
+      ).catch(() => {});
+      return true;
+    }
+
+    const haptics = (gp as unknown as {
+      hapticActuators?: Array<{ pulse?: (value: number, duration: number) => Promise<boolean> | void }>;
+    }).hapticActuators;
+    if (haptics?.[0] && typeof haptics[0].pulse === 'function') {
+      void Promise.resolve(haptics[0].pulse(Math.max(params.strongMagnitude, params.weakMagnitude), params.duration)).catch(() => {});
+      return true;
+    }
+  } catch {
+    // Ignore unsupported HID rumble environments
+  }
+
+  return false;
+}
+
 export function useGamepadStatus(): GamepadSummary {
   const [summary, setSummary] = useState<GamepadSummary>(() => getGamepadSummary());
 

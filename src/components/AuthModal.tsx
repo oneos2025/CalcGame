@@ -123,7 +123,7 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
               {mode === 'signin' ? 'Sign in to Sync Progress' : 'Create Player Account'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Save scores across all 24 games, join leaderboards, and play online chess.
+              Save scores across all 24 games, join leaderboards, and play online multiplayer &amp; Score Duels.
             </p>
           </div>
           <button

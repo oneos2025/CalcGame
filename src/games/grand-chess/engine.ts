@@ -870,3 +870,53 @@ export function chooseChessBotMove(state: ChessState, depth = 2): ChessMove | nu
 
   return bestMoves[Math.floor(Math.random() * bestMoves.length)] ?? moves[0];
 }
+
+export interface BoardAdvantage {
+  centipawns: number;
+  whitePercent: number;
+  label: string;
+}
+
+export function evaluateBoardAdvantage(state: ChessState): BoardAdvantage {
+  const raw = evaluateBoard(state);
+  if (Math.abs(raw) > 50000) {
+    const whiteWinning = raw > 0;
+    return {
+      centipawns: whiteWinning ? 9999 : -9999,
+      whitePercent: whiteWinning ? 97 : 3,
+      label: whiteWinning ? '+M' : '-M',
+    };
+  }
+  const pawns = raw / 100;
+  const rounded = Math.abs(pawns) < 0.05 ? 0 : pawns;
+  const label = rounded === 0 ? '0.0' : `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)}`;
+  const sigmoidShift = 2 / (1 + Math.exp(-raw / 320)) - 1;
+  const whitePercent = Math.max(6, Math.min(94, Math.round(50 + 44 * sigmoidShift)));
+  return {
+    centipawns: raw,
+    whitePercent,
+    label,
+  };
+}
+
+export function getBestHintMove(state: ChessState, depth = 2): ChessMove | null {
+  if (state.status === 'finished') return null;
+  const moves = getAllLegalMoves(state).sort((a, b) => scoreMoveOrder(b) - scoreMoveOrder(a));
+  if (moves.length === 0) return null;
+
+  const maximizing = state.turn === 'w';
+  let bestScore = maximizing ? -Infinity : Infinity;
+  let bestMove: ChessMove = moves[0];
+
+  for (const m of moves) {
+    const res = applyChessMove(state, m.from, m.to, m.promotion);
+    if (!res) continue;
+    const score = alphaBeta(res.next, Math.max(0, depth - 1), -Infinity, Infinity, !maximizing);
+    if ((maximizing && score > bestScore) || (!maximizing && score < bestScore)) {
+      bestScore = score;
+      bestMove = m;
+    }
+  }
+
+  return bestMove;
+}

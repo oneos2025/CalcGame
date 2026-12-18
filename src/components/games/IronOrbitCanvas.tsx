@@ -9,7 +9,7 @@ import {
   stepIronOrbit,
 } from '../../games/iron-orbit/engine';
 import { soundEngine } from '../../utils/audio';
-import { getGamepadInput } from '../../utils/gamepad';
+import { getGamepadInput, triggerGamepadRumble } from '../../utils/gamepad';
 import {
   createMetalPBRTextures,
   createRockPBRTextures,
@@ -186,6 +186,46 @@ function createEnemyGroup(kind: EnemyKind, metalPbr: PBRTextureSet): {
     return { group, bodyMat, telegraphObj };
   }
 
+  if (kind === 'boss') {
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0x7c3aed,
+      map: metalPbr.map,
+      normalMap: metalPbr.normalMap,
+      roughness: 0.24,
+      metalness: 0.72,
+      emissive: 0x3b0764,
+      emissiveIntensity: 0.28,
+    });
+    const hull = new THREE.Mesh(new THREE.IcosahedronGeometry(1.55, 2), bodyMat);
+    hull.scale.set(1.25, 0.58, 1.15);
+    hull.position.y = 1.05;
+    hull.castShadow = true;
+
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(2.0, 0.2, 12, 32),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.85 })
+    );
+    halo.rotation.x = Math.PI * 0.5;
+    halo.position.y = 1.0;
+
+    const core = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.65, 1),
+      new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xc084fc, emissiveIntensity: 1.4 })
+    );
+    core.position.y = 1.38;
+
+    const telegraphObj = new THREE.Mesh(
+      new THREE.TorusGeometry(2.55, 0.11, 8, 32),
+      new THREE.MeshBasicMaterial({ color: 0xf43f5e })
+    );
+    telegraphObj.rotation.x = Math.PI * 0.5;
+    telegraphObj.position.y = 1.0;
+    telegraphObj.visible = false;
+
+    group.add(hull, halo, core, telegraphObj);
+    return { group, bodyMat, telegraphObj };
+  }
+
   // Charger heavy beveled crimson siege ram cruiser
   const bodyMat = new THREE.MeshStandardMaterial({
     color: 0xe11d48,
@@ -241,7 +281,8 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onGame
   const overdriveRef = useRef<HTMLSpanElement>(null);
   const moveKnobRef = useRef<HTMLDivElement>(null);
   const aimKnobRef = useRef<HTMLDivElement>(null);
-  const [hpState, setHpState] = useState({ hp: 5, maxHp: 5 });
+  const [hpState, setHpState] = useState({ hp: 5, maxHp: 5, shield: 0, emp: 1 });
+  const [bossHud, setBossHud] = useState<{ hp: number; maxHp: number } | null>(null);
 
   const phaseRef = useRef<ShellPhase>(phase);
   phaseRef.current = phase;
@@ -252,11 +293,13 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onGame
   const stateRef = useRef<IronOrbitState>(createIronOrbitState());
   const keysRef = useRef<Set<string>>(new Set());
   const dashPressedRef = useRef(false);
+  const empPressedRef = useRef(false);
   const mouseRef = useRef({ worldX: ARENA_WIDTH * 0.7, worldY: ARENA_HEIGHT * 0.5, down: false });
   const touchMoveRef = useRef({ x: 0, y: 0, pointerId: -1 });
   const touchAimRef = useRef({ active: false, dx: 1, dy: 0, pointerId: -1 });
   const reportedGameOverRef = useRef(false);
-  const lastHpRef = useRef(5);
+  const lastHudSigRef = useRef('5:0:1');
+  const bossMusicActiveRef = useRef(false);
 
   const resetTouchSticks = () => {
     touchMoveRef.current = { x: 0, y: 0, pointerId: -1 };
@@ -268,9 +311,12 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onGame
   useEffect(() => {
     stateRef.current = createIronOrbitState();
     reportedGameOverRef.current = false;
-    lastHpRef.current = 5;
-    setHpState({ hp: 5, maxHp: 5 });
+    lastHudSigRef.current = '5:0:1';
+    bossMusicActiveRef.current = false;
+    setHpState({ hp: 5, maxHp: 5, shield: 0, emp: 1 });
+    setBossHud(null);
     dashPressedRef.current = false;
+    empPressedRef.current = false;
     keysRef.current.clear();
     mouseRef.current.down = false;
     resetTouchSticks();
@@ -451,9 +497,26 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onGame
     asteroids.computeBoundingSphere();
     scene.add(asteroids);
 
-    // Player Interceptor + Aim Reticle
+    // Player Interceptor + Shield Halo + EMP Nova Ring + Aim Reticle
     const playerRig = createInterceptorGroup(metalPbr);
     scene.add(playerRig.group);
+
+    const shieldOrb = new THREE.Mesh(
+      new THREE.TorusGeometry(1.55, 0.08, 10, 28),
+      new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.85 })
+    );
+    shieldOrb.rotation.x = Math.PI * 0.5;
+    shieldOrb.visible = false;
+    scene.add(shieldOrb);
+
+    const novaRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.85, 1.0, 48),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
+    );
+    novaRing.rotation.x = -Math.PI * 0.5;
+    novaRing.position.y = 0.55;
+    novaRing.visible = false;
+    scene.add(novaRing);
 
     const reticle = new THREE.Mesh(
       new THREE.RingGeometry(0.55, 0.75, 24),
@@ -518,9 +581,10 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onGame
     const onKeyDown = (e: KeyboardEvent) => {
       if (phaseRef.current !== 'playing') return;
       const k = e.key.toLowerCase();
-      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
+      if (['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
         if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
         if (k === ' ' && !keysRef.current.has(' ')) dashPressedRef.current = true;
+        if ((k === 'q' || k === 'e') && !keysRef.current.has(k)) empPressedRef.current = true;
         keysRef.current.add(k);
       }
     };
@@ -529,6 +593,7 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onGame
       keysRef.current.clear();
       mouseRef.current.down = false;
       dashPressedRef.current = false;
+      empPressedRef.current = false;
       resetTouchSticks();
     };
 
@@ -589,20 +654,51 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onGame
           aimY,
           fireHeld,
           dashJustPressed: dashPressedRef.current,
+          empJustPressed: empPressedRef.current,
         });
         dashPressedRef.current = false;
+        empPressedRef.current = false;
 
         if (ev.shot) soundEngine.play('shoot');
-        if (ev.dash) soundEngine.play('dash');
+        if (ev.dash) {
+          soundEngine.play('dash');
+          triggerGamepadRumble('light');
+        }
         if (ev.hit) soundEngine.play('hit');
-        if (ev.kill) soundEngine.play('kill');
-        if (ev.playerHurt) soundEngine.play('hurt');
-        if (ev.pickup) soundEngine.play('pickup');
+        if (ev.kill) {
+          soundEngine.play('kill');
+          triggerGamepadRumble(ev.bossDefeated ? 'explosion' : 'hit');
+        }
+        if (ev.nova) {
+          soundEngine.play('dash');
+          triggerGamepadRumble('explosion');
+        }
+        if (ev.playerHurt) {
+          soundEngine.play('hurt');
+          triggerGamepadRumble('damage');
+        }
+        if (ev.pickup) {
+          soundEngine.play('pickup');
+          triggerGamepadRumble('boost');
+        }
         if (ev.telegraph) soundEngine.play('telegraph');
 
-        if (s.player.hp !== lastHpRef.current) {
-          lastHpRef.current = s.player.hp;
-          setHpState({ hp: s.player.hp, maxHp: s.player.maxHp });
+        const activeBoss = s.enemies.find((e) => e.kind === 'boss' && !e.dying);
+        if (Boolean(activeBoss) !== bossMusicActiveRef.current) {
+          bossMusicActiveRef.current = Boolean(activeBoss);
+          soundEngine.setMusicState(activeBoss ? 'boss' : 'action', activeBoss ? 0.85 : 0.6);
+        }
+        setBossHud(activeBoss ? { hp: Math.max(0, activeBoss.hp), maxHp: activeBoss.maxHp } : null);
+
+        const sig = `${s.player.hp}:${s.player.shieldCharges}:${s.player.empCharges}`;
+        if (sig !== lastHudSigRef.current) {
+          lastHudSigRef.current = sig;
+          setHpState({
+            hp: s.player.hp,
+            maxHp: s.player.maxHp,
+            shield: s.player.shieldCharges,
+            emp: s.player.empCharges,
+          });
         }
 
         if (s.gameOver && !reportedGameOverRef.current) {
@@ -635,6 +731,20 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onGame
       playerRig.group.rotation.y = -s.player.angle;
       playerRig.flame.scale.setScalar(s.player.dashTimer > 0 ? 1.6 : 0.9 + Math.sin(elapsed * 40) * 0.2);
 
+      shieldOrb.visible = s.player.shieldCharges > 0 && s.player.hp > 0;
+      if (shieldOrb.visible) {
+        shieldOrb.position.set(px, 0.8, pz);
+        shieldOrb.rotation.z = elapsed * 2.8;
+        shieldOrb.scale.setScalar(0.95 + Math.sin(elapsed * 6) * 0.06);
+      }
+
+      novaRing.visible = s.player.novaWaveTimer > 0;
+      if (novaRing.visible) {
+        const progress = 1 - s.player.novaWaveTimer / 0.55;
+        novaRing.position.set(px, 0.5, pz);
+        novaRing.scale.setScalar(2 + progress * 15);
+      }
+
       reticle.position.set(toWorldX(mouseRef.current.worldX), 0.1, toWorldZ(mouseRef.current.worldY));
 
       // Sync Enemies
@@ -644,7 +754,14 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onGame
         let entry = enemyMeshes.get(e.id);
         if (!entry) {
           const created = createEnemyGroup(e.kind, metalPbr);
-          const baseColor = e.kind === 'swarmer' ? 0xf97316 : e.kind === 'orbiter' ? 0x0ea5e9 : 0xe11d48;
+          const baseColor =
+            e.kind === 'boss'
+              ? 0x7c3aed
+              : e.kind === 'swarmer'
+              ? 0xf97316
+              : e.kind === 'orbiter'
+              ? 0x0ea5e9
+              : 0xe11d48;
           entry = { ...created, baseColor };
           enemyMeshes.set(e.id, entry);
           scene.add(entry.group);
@@ -685,7 +802,14 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onGame
         let grp = pickupMeshes.get(pk.id);
         if (!grp) {
           grp = new THREE.Group();
-          const col = pk.kind === 'repair' ? 0x10b981 : 0x38bdf8;
+          const col =
+            pk.kind === 'repair'
+              ? 0x10b981
+              : pk.kind === 'shield'
+              ? 0xa855f7
+              : pk.kind === 'nova'
+              ? 0xfacc15
+              : 0x38bdf8;
           const gem = new THREE.Mesh(
             new THREE.OctahedronGeometry(0.55, 0),
             new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.9, roughness: 0.18 })
@@ -863,12 +987,43 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onGame
 
             <div className="flex items-center gap-3">
               <span className="text-[10px] uppercase tracking-wider text-slate-400 whitespace-nowrap">Dash</span>
-              <div className="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden min-w-[80px]">
+              <div className="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden min-w-[70px]">
                 <div ref={dashBarRef} className="h-full bg-amber-400 origin-left" style={{ transform: 'scaleX(1)' }} />
               </div>
+              {hpState.shield > 0 && (
+                <span className="font-mono text-[11px] font-semibold text-purple-300 tabular-nums">
+                  SHD x{hpState.shield}
+                </span>
+              )}
+              <button
+                type="button"
+                disabled={hpState.emp <= 0 || phase !== 'playing'}
+                onClick={() => {
+                  empPressedRef.current = true;
+                }}
+                className="pointer-events-auto px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/35 disabled:opacity-40 border border-sky-400/40 font-mono text-[10px] font-bold text-sky-300 cursor-pointer"
+                title="Trigger EMP Shockwave [Q]"
+              >
+                EMP {hpState.emp} [Q]
+              </button>
               <span ref={overdriveRef} className="font-mono text-[11px] font-semibold text-sky-400 tabular-nums" />
             </div>
           </div>
+
+          {bossHud && (
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 w-[min(360px,82vw)] bg-[#121620]/95 border border-purple-400/40 rounded-lg px-3.5 py-2 shadow-lg">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-purple-200 mb-1 tabular-nums">
+                <span>Dreadnought Carrier</span>
+                <span className="font-mono">{bossHud.hp}/{bossHud.maxHp}</span>
+              </div>
+              <div className="h-2 bg-slate-800 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-purple-400 transition-transform duration-100 origin-left"
+                  style={{ transform: `scaleX(${Math.max(0, Math.min(1, bossHud.hp / bossHud.maxHp))})` }}
+                />
+              </div>
+            </div>
+          )}
 
           {showTouch && phase === 'playing' && (
             <div data-testid="iron-orbit-touch-controls" className="absolute inset-x-0 bottom-0 p-4 flex items-end justify-between pointer-events-none">

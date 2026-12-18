@@ -2,22 +2,57 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   ArrowLeft,
+  Award,
+  Check,
   CloudCheck,
   Gamepad2,
+  Link2,
+  Lock,
   LogIn,
   LogOut,
   Moon,
+  Music,
+  Palette,
   Play,
+  RefreshCw,
   RotateCcw,
   Search,
   Sun,
+  Swords,
+  Target,
   Trophy,
+  Users,
   X,
 } from 'lucide-react';
-import { GAMES_CATALOG, GameCategory, GameMeta, HERO_KEYART_IMAGE } from '../data/gamesCatalog';
+import {
+  GAMES_CATALOG,
+  GameCategory,
+  GameMeta,
+  getGameById,
+  HERO_KEYART_IMAGE,
+  MULTIPLAYER_GAME_IDS,
+} from '../data/gamesCatalog';
 import { formatRaceTime } from '../games/apex-circuit/engine';
+import { soundEngine } from '../utils/audio';
 import { sanitizePlayerName } from '../utils/cloudSync';
 import { subscribeGamepadActions, useGamepadStatus } from '../utils/gamepad';
+import { buildRoomInviteUrl } from '../utils/multiplayerLogic';
+import {
+  createChessLobbyMatch,
+  createMultiplayerRoom,
+  fetchUnifiedMultiplayerLobby,
+  inspectRoomByCode,
+  UnifiedLobbyItem,
+} from '../utils/multiplayerService';
+import {
+  ACHIEVEMENTS,
+  ARCADE_THEMES,
+  ArcadeThemeId,
+  getDailyChallengesForDate,
+  getRankForXp,
+  isThemeUnlocked,
+  ProgressionState,
+} from '../utils/progression';
 import { ArcadeRecords, GameId, TIME_TRIAL_GAMES } from '../utils/scores';
 import { useTheme } from '../utils/theme';
 import { ControllerModal } from './ControllerModal';
@@ -26,17 +61,25 @@ import { LeaderboardContent, LeaderboardModal } from './LeaderboardModal';
 
 interface GameHubViewProps {
   records: ArcadeRecords;
+  progression: ProgressionState;
   user: User | null;
   authBusy: boolean;
   onSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onLaunchGame: (gameId: GameId, autostart?: boolean) => void;
+  onLaunchMultiplayerRoom: (
+    gameId: GameId,
+    roomCode: string,
+    mode: 'chess' | 'turn_2p' | 'score_duel'
+  ) => void;
+  onSelectTheme: (themeId: ArcadeThemeId) => void;
   onResetRecords: () => void;
   onBackToCalculator: () => void;
 }
 
-const CATEGORIES: ('All' | GameCategory)[] = [
+const CATEGORIES: ('All' | 'Multiplayer' | GameCategory)[] = [
   'All',
+  'Multiplayer',
   'Action',
   'Arcade',
   'Puzzle',
@@ -84,15 +127,18 @@ function getBestMetricText(gameId: GameId, records: ArcadeRecords): string {
 
 export function GameHubView({
   records,
+  progression,
   user,
   authBusy,
   onSignIn,
   onSignOut,
   onLaunchGame,
+  onLaunchMultiplayerRoom,
+  onSelectTheme,
   onResetRecords,
   onBackToCalculator,
 }: GameHubViewProps) {
-  const [selectedCategory, setSelectedCategory] = useState<'All' | GameCategory>('All');
+  const [selectedCategory, setSelectedCategory] = useState<'All' | 'Multiplayer' | GameCategory>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [leaderboardGameId, setLeaderboardGameId] = useState<GameId>('pulse-dash');
   const [modalGameId, setModalGameId] = useState<GameId | null>(null);
@@ -100,10 +146,121 @@ export function GameHubView({
   const [confirmReset, setConfirmReset] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [gpNavActive, setGpNavActive] = useState(false);
+  const [musicEnabled, setMusicEnabled] = useState(() => soundEngine.isMusicEnabled());
+  const [showAchievements, setShowAchievements] = useState(false);
+
+  // Multiplayer Lounge state
+  const [lobbyRooms, setLobbyRooms] = useState<UnifiedLobbyItem[]>([]);
+  const [lobbyBusy, setLobbyBusy] = useState(false);
+  const [lobbyError, setLobbyError] = useState<string | null>(null);
+  const [hostGameId, setHostGameId] = useState<GameId>('four-line');
+  const [hostMode, setHostMode] = useState<'turn_2p' | 'score_duel'>('turn_2p');
+  const [joinRoomInput, setJoinRoomInput] = useState('');
+  const [copiedRoomCode, setCopiedRoomCode] = useState<string | null>(null);
 
   const { isDark, toggleTheme } = useTheme();
   const gpSummary = useGamepadStatus();
   const cardRefs = useRef<(HTMLElement | null)[]>([]);
+
+  useEffect(() => {
+    soundEngine.setMusicState('hub', 0.3);
+    return () => {
+      soundEngine.setMusicState(null);
+    };
+  }, []);
+
+  const loadLobby = async () => {
+    if (!user) {
+      setLobbyRooms([]);
+      return;
+    }
+    setLobbyBusy(true);
+    setLobbyError(null);
+    try {
+      const list = await fetchUnifiedMultiplayerLobby(user);
+      setLobbyRooms(list);
+    } catch (err) {
+      setLobbyError(err instanceof Error ? err.message : 'Unable to load multiplayer rooms.');
+    } finally {
+      setLobbyBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadLobby();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
+
+  useEffect(() => {
+    if (hostGameId !== 'grand-chess' && hostGameId !== 'four-line') {
+      setHostMode('score_duel');
+    } else {
+      setHostMode('turn_2p');
+    }
+  }, [hostGameId]);
+
+  const handleHostFromLounge = async () => {
+    if (!user) {
+      await onSignIn();
+      return;
+    }
+    setLobbyBusy(true);
+    setLobbyError(null);
+    try {
+      if (hostGameId === 'grand-chess' && hostMode === 'turn_2p') {
+        const roomCode = await createChessLobbyMatch(user);
+        onLaunchMultiplayerRoom('grand-chess', roomCode, 'chess');
+        return;
+      }
+      const mode = hostGameId === 'four-line' && hostMode === 'turn_2p' ? 'turn_2p' : 'score_duel';
+      const created = await createMultiplayerRoom({
+        gameId: hostGameId,
+        mode,
+        user,
+      });
+      onLaunchMultiplayerRoom(created.gameId, created.roomCode, mode);
+    } catch (err) {
+      setLobbyError(err instanceof Error ? err.message : 'Failed to create multiplayer room.');
+    } finally {
+      setLobbyBusy(false);
+    }
+  };
+
+  const handleJoinFromLounge = async (rawCode: string) => {
+    if (!user) {
+      await onSignIn();
+      return;
+    }
+    const clean = rawCode.trim().toUpperCase();
+    if (!clean) return;
+    setLobbyBusy(true);
+    setLobbyError(null);
+    try {
+      const found = await inspectRoomByCode(clean);
+      if (!found) {
+        setLobbyError(`No multiplayer room found with code ${clean}.`);
+        return;
+      }
+      const mode =
+        found.kind === 'chess'
+          ? 'chess'
+          : found.gameId === 'four-line' && found.roomCode.startsWith('LINE-')
+          ? 'turn_2p'
+          : 'score_duel';
+      onLaunchMultiplayerRoom(found.gameId, found.roomCode, mode);
+    } catch (err) {
+      setLobbyError(err instanceof Error ? err.message : 'Unable to look up room code.');
+    } finally {
+      setLobbyBusy(false);
+    }
+  };
+
+  const dailyChallenges = useMemo(() => getDailyChallengesForDate(), []);
+  const rankInfo = useMemo(() => getRankForXp(progression.xp), [progression.xp]);
+  const unlockedAchievementSet = useMemo(
+    () => new Set(progression.unlockedAchievementIds),
+    [progression.unlockedAchievementIds]
+  );
 
   const featuredGame: GameMeta =
     GAMES_CATALOG.find((g) => g.id === 'pulse-dash') ?? GAMES_CATALOG[0];
@@ -111,12 +268,18 @@ export function GameHubView({
   const filteredGames = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return GAMES_CATALOG.filter((g) => {
-      const catMatch = selectedCategory === 'All' || g.category === selectedCategory;
+      const catMatch =
+        selectedCategory === 'All'
+          ? true
+          : selectedCategory === 'Multiplayer'
+          ? MULTIPLAYER_GAME_IDS.has(g.id)
+          : g.category === selectedCategory;
       const textMatch =
         q === '' ||
         g.title.toLowerCase().includes(q) ||
         g.tagline.toLowerCase().includes(q) ||
-        g.category.toLowerCase().includes(q);
+        g.category.toLowerCase().includes(q) ||
+        g.players.toLowerCase().includes(q);
       return catMatch && textMatch;
     });
   }, [selectedCategory, searchQuery]);
@@ -233,8 +396,20 @@ export function GameHubView({
 
           <nav
             aria-label="Game Hub Navigation"
-            className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300"
+            className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300"
           >
+            <a
+              href="#hub-multiplayer"
+              className="hover:text-slate-950 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              Multiplayer
+            </a>
+            <a
+              href="#hub-progression"
+              className="hover:text-slate-950 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              Challenges
+            </a>
             <a
               href="#hub-catalog"
               className="hover:text-slate-950 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
@@ -301,6 +476,21 @@ export function GameHubView({
 
             <button
               type="button"
+              onClick={() => setMusicEnabled(soundEngine.toggleMusic())}
+              aria-label={musicEnabled ? 'Disable arcade music' : 'Enable arcade music'}
+              title={musicEnabled ? 'Music On' : 'Music Off'}
+              data-testid="hub-music-toggle"
+              className={`w-9 h-9 sm:w-10 sm:h-10 border rounded-lg inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+                musicEnabled
+                  ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 arcade-accent-text dark:bg-[#151A23] dark:hover:bg-[#1E2532] dark:border-white/15'
+                  : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-400 dark:bg-[#151A23] dark:hover:bg-[#1E2532] dark:border-white/15 dark:text-slate-500'
+              }`}
+            >
+              <Music className="w-4 h-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
               onClick={toggleTheme}
               aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
               title={isDark ? 'Light Mode' : 'Dark Mode'}
@@ -347,27 +537,27 @@ export function GameHubView({
                   Featured · {featuredGame.category} · {featuredGame.players}
                 </p>
                 <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-slate-900 dark:text-white leading-[1.1] [text-wrap:balance] mb-4">
-                  Twenty-four games, including sixteen 3D worlds.
+                  Twenty-four games, online rooms, and 2P couch play.
                 </h1>
                 <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-[54ch] mb-6">
-                  Dogfight in Sky Ace 3D, drift canyons in Dune Rally 3D, defend towers in Citadel Siege 3D, play online Grand Chess, or plug in a Switch Pro Controller via USB.
+                  Challenge friends in online Grand Chess and Four-Line rooms, play 2P Pass &amp; Play in Billiards, Golf, and Bowling, launch Score Duels across all 24 games, or plug in a Switch Pro Controller via USB.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="button"
                     onClick={() => onLaunchGame(featuredGame.id, false)}
-                    className="px-6 py-3 min-h-[44px] bg-amber-500 hover:bg-amber-400 text-[#0A0D13] text-sm font-bold rounded-lg transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="px-6 py-3 min-h-[44px] arcade-accent-btn text-sm font-bold rounded-lg transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Play className="w-4 h-4 fill-current" aria-hidden="true" />
                     <span>Play {featuredGame.title}</span>
                   </button>
                   <a
-                    href="#hub-leaderboards"
+                    href="#hub-multiplayer"
                     className="px-5 py-3 min-h-[44px] bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 dark:bg-[#151A23] dark:hover:bg-[#1E2532] dark:border-white/15 dark:text-slate-200 text-sm font-semibold rounded-lg transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
                   >
-                    <Trophy className="w-4 h-4 text-amber-500 dark:text-amber-400" aria-hidden="true" />
-                    <span>Global Rankings</span>
+                    <Users className="w-4 h-4 text-amber-500 dark:text-amber-400" aria-hidden="true" />
+                    <span>Multiplayer Lounge</span>
                   </a>
                 </div>
               </div>
@@ -439,6 +629,438 @@ export function GameHubView({
           </div>
         </section>
 
+        {/* Daily Challenges, Unlockable Themes & Achievements */}
+        <section
+          id="hub-progression"
+          className="scroll-mt-20 border-b border-slate-200 dark:border-white/10 bg-[#EAEFF6]/65 dark:bg-[#0D1119]"
+        >
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-9 sm:py-11">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+              <div>
+                <p className="text-xs font-semibold arcade-accent-text mb-1 tabular-nums">
+                  Level {rankInfo.level} · {rankInfo.title} · {progression.xp.toLocaleString()} XP
+                  {rankInfo.nextLevelXp ? ` (Next rank at ${rankInfo.nextLevelXp.toLocaleString()} XP)` : ''}
+                </p>
+                <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+                  Daily Challenges &amp; Themes
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowAchievements((v) => !v)}
+                className="px-4 py-2 min-h-[40px] bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 dark:bg-[#151A23] dark:hover:bg-[#1E2532] dark:border-white/15 dark:text-slate-100 text-xs font-semibold rounded-lg inline-flex items-center gap-2 self-start sm:self-auto cursor-pointer"
+              >
+                <Award className="w-4 h-4 arcade-accent-text" aria-hidden="true" />
+                <span>
+                  Achievements ({progression.unlockedAchievementIds.length}/{ACHIEVEMENTS.length})
+                </span>
+              </button>
+            </div>
+
+            {/* 3-Card Daily Challenges Strip */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+              {dailyChallenges.map((ch) => {
+                const done = progression.completedDailyIds.includes(ch.id);
+                return (
+                  <div
+                    key={ch.id}
+                    className={`rounded-xl border p-4 flex flex-col justify-between gap-3 transition-colors ${
+                      done
+                        ? 'bg-emerald-50/80 border-emerald-200 dark:bg-emerald-500/10 dark:border-emerald-400/30'
+                        : 'bg-white border-slate-200 dark:bg-[#131822] dark:border-white/10'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2 text-xs mb-1.5 tabular-nums">
+                        <span className="font-medium text-slate-500 dark:text-slate-400">
+                          {ch.gameTitle} · +{ch.xpReward} XP
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 font-semibold ${
+                            done
+                              ? 'text-emerald-700 dark:text-emerald-300'
+                              : 'arcade-accent-text'
+                          }`}
+                        >
+                          {done ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Cleared</span>
+                            </>
+                          ) : (
+                            <>
+                              <Target className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Active</span>
+                            </>
+                          )}
+                        </span>
+                      </div>
+                      <h3 className="font-display text-base font-bold text-slate-900 dark:text-white mb-1">
+                        {ch.title}
+                      </h3>
+                      <p className="text-xs text-slate-600 dark:text-slate-300">{ch.description}</p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onLaunchGame(ch.gameId, false)}
+                      className={`w-full py-2 px-3 min-h-[38px] text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                        done
+                          ? 'bg-white border border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:bg-[#151A23] dark:border-emerald-400/30 dark:text-emerald-300'
+                          : 'arcade-accent-btn'
+                      }`}
+                    >
+                      {done ? `Replay ${ch.gameTitle}` : `Play ${ch.gameTitle}`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Unlockable Arcade Accent Themes */}
+            <div className="rounded-xl bg-white border border-slate-200 dark:bg-[#131822] dark:border-white/10 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  <Palette className="w-4 h-4 arcade-accent-text" aria-hidden="true" />
+                  <span>Unlockable Arcade Themes</span>
+                </div>
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  Earn XP from sessions &amp; daily challenges to unlock new accent palettes
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                {ARCADE_THEMES.map((theme) => {
+                  const unlocked = isThemeUnlocked(theme.id, progression.xp);
+                  const active = progression.selectedThemeId === theme.id;
+                  return (
+                    <button
+                      key={theme.id}
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => onSelectTheme(theme.id)}
+                      className={`text-left rounded-lg border px-3 py-2.5 transition-all flex items-center justify-between gap-2 ${
+                        active
+                          ? 'border-slate-900 dark:border-white bg-slate-50 dark:bg-[#1B2230]'
+                          : unlocked
+                          ? 'border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/[0.04] cursor-pointer'
+                          : 'border-slate-200/70 dark:border-white/5 opacity-60 cursor-not-allowed'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="w-4 h-4 rounded-full shrink-0 border border-black/15"
+                          style={{ backgroundColor: theme.accentHex }}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                            {theme.name}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                            {unlocked ? (active ? 'Equipped' : 'Unlocked') : `${theme.unlockXp} XP`}
+                          </div>
+                        </div>
+                      </div>
+                      {active ? (
+                        <Check className="w-3.5 h-3.5 arcade-accent-text shrink-0" aria-hidden="true" />
+                      ) : !unlocked ? (
+                        <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Expandable Achievements Grid */}
+            {showAchievements && (
+              <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {ACHIEVEMENTS.map((ach) => {
+                  const unlocked = unlockedAchievementSet.has(ach.id);
+                  return (
+                    <div
+                      key={ach.id}
+                      className={`rounded-xl border p-3.5 ${
+                        unlocked
+                          ? 'bg-white border-emerald-300 dark:bg-[#131822] dark:border-emerald-400/35'
+                          : 'bg-white/60 border-slate-200 dark:bg-[#131822]/60 dark:border-white/10 opacity-75'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px] mb-1 tabular-nums">
+                        <span
+                          className={`font-semibold ${
+                            unlocked ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {unlocked ? 'Unlocked' : 'Locked'}
+                        </span>
+                        <span className="font-mono font-bold text-slate-500 dark:text-slate-400">
+                          +{ach.xpReward} XP
+                        </span>
+                      </div>
+                      <div className="text-xs font-bold text-slate-900 dark:text-white mb-0.5">
+                        {ach.title}
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                        {ach.description}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Multiplayer Lounge */}
+        <section
+          id="hub-multiplayer"
+          className="scroll-mt-20 border-b border-slate-200 dark:border-white/10 bg-white/70 dark:bg-[#0B0F17]"
+        >
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-9 sm:py-11">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+              <div>
+                <p className="text-xs font-semibold arcade-accent-text mb-1">
+                  Online 2P Rooms · Score Duels · 2P Couch Play
+                </p>
+                <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+                  Multiplayer Lounge
+                </h2>
+                <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+                  Host a live room for Grand Chess or Four-Line, start a head-to-head Score Duel on any of the 24 games, or launch 2P Pass &amp; Play locally.
+                </p>
+              </div>
+
+              {user && (
+                <button
+                  type="button"
+                  disabled={lobbyBusy}
+                  onClick={() => void loadLobby()}
+                  className="px-4 py-2 min-h-[40px] bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 dark:bg-[#151A23] dark:hover:bg-[#1E2532] dark:border-white/15 dark:text-slate-100 text-xs font-semibold rounded-lg inline-flex items-center gap-2 self-start sm:self-auto cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${lobbyBusy ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  <span>Refresh Rooms</span>
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              {/* Host & Join Controls */}
+              <div className="lg:col-span-5 rounded-xl bg-white border border-slate-200 dark:bg-[#131822] dark:border-white/10 p-5 space-y-5">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-3 inline-flex items-center gap-2">
+                    <Swords className="w-4 h-4 arcade-accent-text" aria-hidden="true" />
+                    <span>Host Multiplayer Room</span>
+                  </h3>
+
+                  <div className="space-y-3">
+                    <div>
+                      <label htmlFor="lounge-host-game" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                        Select Game
+                      </label>
+                      <select
+                        id="lounge-host-game"
+                        value={hostGameId}
+                        onChange={(e) => setHostGameId(e.target.value as GameId)}
+                        className="w-full px-3 py-2 min-h-[40px] bg-slate-50 border border-slate-300 text-slate-900 dark:bg-[#0D121B] dark:border-white/15 dark:text-white rounded-lg text-xs font-medium focus:outline-none focus:border-amber-500"
+                      >
+                        {GAMES_CATALOG.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.title} ({g.players})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label htmlFor="lounge-host-mode" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                        Room Mode
+                      </label>
+                      <select
+                        id="lounge-host-mode"
+                        value={hostMode}
+                        onChange={(e) => setHostMode(e.target.value as 'turn_2p' | 'score_duel')}
+                        className="w-full px-3 py-2 min-h-[40px] bg-slate-50 border border-slate-300 text-slate-900 dark:bg-[#0D121B] dark:border-white/15 dark:text-white rounded-lg text-xs font-medium focus:outline-none focus:border-amber-500"
+                      >
+                        {(hostGameId === 'grand-chess' || hostGameId === 'four-line') && (
+                          <option value="turn_2p">
+                            {hostGameId === 'grand-chess'
+                              ? 'Online 2P Turn Match (Chess)'
+                              : 'Online 2P Turn Match (Four-Line)'}
+                          </option>
+                        )}
+                        <option value="score_duel">Head-to-Head Score Duel (Shareable Link)</option>
+                      </select>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={lobbyBusy}
+                      onClick={() => void handleHostFromLounge()}
+                      className="w-full py-2.5 px-4 min-h-[42px] arcade-accent-btn text-xs font-bold rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {user ? 'Create Room & Launch' : 'Sign in to Host Room'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="pt-4 border-t border-slate-200 dark:border-white/10">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-2">
+                    Join by Room Code
+                  </h3>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleJoinFromLounge(joinRoomInput);
+                    }}
+                    className="flex items-center gap-2"
+                  >
+                    <label htmlFor="lounge-join-code" className="sr-only">
+                      Room Code
+                    </label>
+                    <input
+                      id="lounge-join-code"
+                      type="text"
+                      value={joinRoomInput}
+                      onChange={(e) => setJoinRoomInput(e.target.value.toUpperCase())}
+                      placeholder="CHESS- / LINE- / DUEL-XXXX"
+                      className="flex-1 px-3 py-2 min-h-[40px] bg-slate-50 border border-slate-300 text-slate-900 placeholder:text-slate-400 dark:bg-[#0D121B] dark:border-white/15 dark:text-white dark:placeholder:text-slate-500 rounded-lg text-xs font-mono uppercase focus:outline-none focus:border-amber-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={lobbyBusy || !joinRoomInput.trim()}
+                      className="px-4 py-2 min-h-[40px] bg-slate-900 hover:bg-slate-800 text-white dark:bg-[#1E2532] dark:hover:bg-[#273041] disabled:opacity-45 text-xs font-semibold rounded-lg cursor-pointer"
+                    >
+                      Join
+                    </button>
+                  </form>
+                  {lobbyError && (
+                    <p className="mt-2 text-xs text-rose-600 dark:text-rose-300">{lobbyError}</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Active & Waiting Rooms */}
+              <div className="lg:col-span-7 rounded-xl bg-white border border-slate-200 dark:bg-[#131822] dark:border-white/10 p-5 flex flex-col">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Open &amp; Active Rooms
+                  </h3>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    {user ? `${lobbyRooms.length} room${lobbyRooms.length === 1 ? '' : 's'}` : 'Sign in required'}
+                  </span>
+                </div>
+
+                {!user ? (
+                  <div className="flex-1 flex flex-col items-center justify-center text-center py-8 px-4 rounded-lg bg-slate-50 dark:bg-[#0D121B] border border-slate-200/80 dark:border-white/10">
+                    <Users className="w-8 h-8 text-slate-400 mb-2" aria-hidden="true" />
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white mb-1">
+                      Sign in for Live Online Rooms &amp; Score Duels
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 max-w-md mb-4">
+                      Play Chess or Four-Line online against friends, or duel for the highest score on any of the 24 games. Local 2P Pass &amp; Play works anytime without an account.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={authBusy}
+                      onClick={() => void onSignIn()}
+                      className="px-4 py-2 min-h-[38px] arcade-accent-btn text-xs font-bold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{authBusy ? 'Signing in...' : 'Sign in'}</span>
+                    </button>
+                  </div>
+                ) : lobbyRooms.length === 0 ? (
+                  <div className="flex-1 flex flex-col items-center justify-center text-center py-8 px-4 rounded-lg bg-slate-50 dark:bg-[#0D121B] border border-slate-200/80 dark:border-white/10">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white mb-1">
+                      No open rooms right now
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 max-w-sm">
+                      Create a Chess, Four-Line, or Score Duel room on the left and copy the invite link to challenge a friend.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5 overflow-y-auto max-h-[330px] pr-1">
+                    {lobbyRooms.map((item) => {
+                      const gameMeta = getGameById(item.gameId);
+                      const inviteUrl = buildRoomInviteUrl(
+                        typeof window !== 'undefined' ? window.location.origin : 'https://localhost',
+                        item.gameId,
+                        item.roomCode
+                      );
+                      return (
+                        <div
+                          key={`${item.kind}:${item.id}`}
+                          className="rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-[#0D121B] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 mb-0.5 tabular-nums">
+                              <span className="font-mono font-bold text-slate-900 dark:text-amber-300">
+                                {item.roomCode}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>{item.modeLabel}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="uppercase">{item.status}</span>
+                            </div>
+                            <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                              {gameMeta?.title ?? item.gameId}
+                            </div>
+                            <div className="text-xs text-slate-600 dark:text-slate-400 truncate">
+                              {item.hostName} vs {item.guestName || 'Open Slot'}
+                              {item.resultReason ? ` · ${item.resultReason}` : ''}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              aria-label={`Copy invite link for room ${item.roomCode}`}
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(inviteUrl).then(() => {
+                                  setCopiedRoomCode(item.roomCode);
+                                  window.setTimeout(() => setCopiedRoomCode(null), 1800);
+                                });
+                              }}
+                              className="px-2.5 py-2 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 dark:bg-[#151A23] dark:hover:bg-[#1E2532] dark:border-white/15 dark:text-slate-200 text-xs font-medium rounded-md inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              {copiedRoomCode === item.roomCode ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
+                              ) : (
+                                <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              )}
+                              <span>{copiedRoomCode === item.roomCode ? 'Copied' : 'Invite'}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onLaunchMultiplayerRoom(
+                                  item.gameId,
+                                  item.roomCode,
+                                  item.kind === 'chess'
+                                    ? 'chess'
+                                    : item.modeLabel === 'Live 2P Match'
+                                    ? 'turn_2p'
+                                    : 'score_duel'
+                                )
+                              }
+                              className="px-3.5 py-2 arcade-accent-btn text-xs font-bold rounded-md cursor-pointer"
+                            >
+                              {item.isMine ? 'Resume' : 'Join'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* All Games Catalog */}
         <section id="hub-catalog" className="scroll-mt-20 max-w-[1200px] mx-auto px-4 sm:px-6 py-10 sm:py-12">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-slate-200 dark:border-white/10 mb-8">
@@ -472,7 +1094,7 @@ export function GameHubView({
                       }}
                       className={`px-3 py-1.5 min-h-[34px] text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         active
-                          ? 'bg-amber-500 text-[#0A0D13]'
+                          ? 'arcade-accent-btn'
                           : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/5'
                       }`}
                     >
@@ -587,7 +1209,7 @@ export function GameHubView({
                         <button
                           type="button"
                           onClick={() => onLaunchGame(game.id, false)}
-                          className="flex-1 py-2.5 px-4 min-h-[40px] bg-amber-500 hover:bg-amber-400 text-[#0A0D13] text-xs font-bold rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                          className="flex-1 py-2.5 px-4 min-h-[40px] arcade-accent-btn text-xs font-bold rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                         >
                           <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                           <span>Play {game.title}</span>

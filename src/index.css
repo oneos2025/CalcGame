@@ -8,6 +8,13 @@
 }
 
 @layer base {
+  :root {
+    --arcade-accent: #F59E0B;
+    --arcade-accent-hover: #FBBF24;
+    --arcade-accent-contrast: #0A0D13;
+    --arcade-accent-text-light: #B45309;
+  }
+
   html {
     font-family: var(--font-sans);
     background-color: #EEF0F4;
@@ -21,6 +28,23 @@
     background-color: #0A0D13;
     color: #F3F4F6;
     color-scheme: dark;
+  }
+
+  .arcade-accent-btn {
+    background-color: var(--arcade-accent);
+    color: var(--arcade-accent-contrast);
+  }
+  .arcade-accent-btn:hover {
+    background-color: var(--arcade-accent-hover);
+  }
+  .arcade-accent-text {
+    color: var(--arcade-accent-text-light);
+  }
+  html.dark .arcade-accent-text {
+    color: var(--arcade-accent);
+  }
+  .arcade-accent-border {
+    border-color: var(--arcade-accent);
   }
 
   .tabular-nums {

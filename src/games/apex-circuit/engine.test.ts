@@ -97,3 +97,38 @@ test('rival racers advance along circuit once race starts and standing remains v
   assert.notEqual(state.rivals[0].dist, startRivalDist);
   assert.ok(state.position >= 1 && state.position <= 6);
 });
+
+test('slipstream drafting behind rival activates isDrafting and nitro cell refills boost', () => {
+  const state = createApexCircuitState();
+  const r = state.rivals[0];
+  state.car.x = r.x - Math.cos(state.car.angle) * 80;
+  state.car.y = r.y - Math.sin(state.car.angle) * 80;
+  state.car.vx = Math.cos(state.car.angle) * 260;
+  state.car.vy = Math.sin(state.car.angle) * 260;
+  r.x = state.car.x + Math.cos(state.car.angle) * 80;
+  r.y = state.car.y + Math.sin(state.car.angle) * 80;
+
+  stepApexCircuit(state, 1 / 60, { ...idleInput, throttle: true });
+  assert.equal(state.car.isDrafting, true);
+
+  state.car.boostEnergy = 20;
+  const cell = state.nitroCells[0];
+  state.car.x = cell.x;
+  state.car.y = cell.y;
+  const ev = stepApexCircuit(state, 1 / 60, { ...idleInput, throttle: true });
+  assert.equal(ev.nitroCellHit, true);
+  assert.equal(cell.active, false);
+  assert.ok(state.car.boostEnergy >= 60);
+});
+
+test('completing a drift triggers driftBoost turbo surge', () => {
+  const state = createApexCircuitState();
+  state.car.driftCharge = 70;
+  state.car.driftFactor = 0.1;
+  state.car.onTrack = true;
+  state.car.vx = Math.cos(state.car.angle) * 240;
+  state.car.vy = Math.sin(state.car.angle) * 240;
+  const ev = stepApexCircuit(state, 1 / 60, { ...idleInput, throttle: true });
+  assert.equal(ev.driftBoost, true);
+  assert.ok(state.car.driftBoostTimer > 0.5);
+});

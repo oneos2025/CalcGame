@@ -1,6 +1,10 @@
-import { useEffect } from 'react';
-import { Gamepad2, Usb, X } from 'lucide-react';
-import { useGamepadLiveTelemetry } from '../utils/gamepad';
+import { useEffect, useState } from 'react';
+import { Gamepad2, Usb, Vibrate, X } from 'lucide-react';
+import {
+  triggerGamepadRumble,
+  useGamepadLiveTelemetry,
+  useRumblePreference,
+} from '../utils/gamepad';
 
 interface ControllerModalProps {
   open: boolean;
@@ -19,6 +23,8 @@ const MAPPINGS: { input: string; action: string }[] = [
 
 export function ControllerModal({ open, onClose }: ControllerModalProps) {
   const gp = useGamepadLiveTelemetry(open);
+  const [rumbleEnabled, setRumbleEnabled] = useRumblePreference();
+  const [rumblePulseNote, setRumblePulseNote] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -118,6 +124,53 @@ export function ControllerModal({ open, onClose }: ControllerModalProps) {
           >
             {gp.connected ? 'ACTIVE' : 'STANDBY'}
           </span>
+        </div>
+
+        {/* Haptic Dual-Rumble Settings */}
+        <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#0E1219] px-3.5 py-2.5 mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Vibrate className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" aria-hidden="true" />
+            <div>
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                Dual-Rumble Feedback
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                {rumblePulseNote ?? 'Tactile feedback for hits, boosts, crashes & captures'}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setRumbleEnabled(!rumbleEnabled);
+                setRumblePulseNote(!rumbleEnabled ? 'Rumble enabled' : 'Rumble muted');
+                window.setTimeout(() => setRumblePulseNote(null), 1400);
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                rumbleEnabled
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-700 dark:bg-emerald-500/15 dark:border-emerald-400/35 dark:text-emerald-300'
+                  : 'bg-white border-slate-200 text-slate-600 dark:bg-[#151A23] dark:border-white/15 dark:text-slate-400'
+              }`}
+            >
+              {rumbleEnabled ? 'Rumble On' : 'Rumble Off'}
+            </button>
+            <button
+              type="button"
+              disabled={!rumbleEnabled}
+              onClick={() => {
+                const sent = triggerGamepadRumble('explosion');
+                setRumblePulseNote(
+                  sent ? 'Pulse sent to controller!' : 'No active rumble actuator detected (connect via USB Chrome)'
+                );
+                window.setTimeout(() => setRumblePulseNote(null), 1800);
+              }}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-[#0A0D13] transition-colors cursor-pointer"
+            >
+              Test Rumble
+            </button>
+          </div>
         </div>
 
         {/* Live Dual Stick & Button Visualizer */}

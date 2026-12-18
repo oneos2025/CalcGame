@@ -83,6 +83,9 @@ export function BilliardsClub3D({ phase, runId, onGameOver }: BilliardsClub3DPro
   phaseRef.current = phase;
   const onGameOverRef = useRef(onGameOver);
   onGameOverRef.current = onGameOver;
+  const [vsMode, setVsMode] = useState<'ai' | 'local2p'>('ai');
+  const vsModeRef = useRef<'ai' | 'local2p'>(vsMode);
+  vsModeRef.current = vsMode;
 
   const [hud, setHud] = useState({
     turn: 'Your Shot',
@@ -481,19 +484,29 @@ export function BilliardsClub3D({ phase, runId, onGameOver }: BilliardsClub3DPro
     };
     resetRun();
 
-    const finishMatch = (won: boolean, reason: string) => {
+    const finishMatch = (shooterWon: boolean, reason: string) => {
       if (ended) return;
       ended = true;
-      const finalScore = Math.max(150, playerScoreCount * 240 + (won ? 1000 : 200) - shotsTaken * 18);
+      const is2P = vsModeRef.current === 'local2p';
+      const p1Won = isPlayerTurn ? shooterWon : !shooterWon;
+      const finalScore = Math.max(150, Math.max(playerScoreCount, aiScoreCount) * 240 + (shooterWon ? 1000 : 200) - shotsTaken * 12);
       onGameOverRef.current({
         score: finalScore,
-        won,
-        summaryLabel: reason,
-        metrics: [
-          { label: 'Score', value: finalScore.toLocaleString() },
-          { label: 'Your Balls', value: `${playerScoreCount}` },
-          { label: 'Shots', value: `${shotsTaken}` },
-        ],
+        won: is2P ? true : p1Won,
+        summaryLabel: is2P
+          ? `${p1Won ? 'Player 1' : 'Player 2'} Wins · ${reason}`
+          : reason,
+        metrics: is2P
+          ? [
+              { label: 'P1 Potted', value: `${playerScoreCount}` },
+              { label: 'P2 Potted', value: `${aiScoreCount}` },
+              { label: 'Winner', value: p1Won ? 'P1' : 'P2' },
+            ]
+          : [
+              { label: 'Score', value: finalScore.toLocaleString() },
+              { label: 'Your Balls', value: `${playerScoreCount}` },
+              { label: 'Shots', value: `${shotsTaken}` },
+            ],
       });
     };
 
@@ -514,6 +527,8 @@ export function BilliardsClub3D({ phase, runId, onGameOver }: BilliardsClub3DPro
     let dragging = false;
     let dragOrigin = { x: 0, y: 0 };
 
+    const isHumanTurn = () => isPlayerTurn || vsModeRef.current === 'local2p';
+
     const shootCue = (pwr: number) => {
       if (pwr < 0.08 || anyMovingPrev) return;
       const cue = balls[0];
@@ -522,12 +537,12 @@ export function BilliardsClub3D({ phase, runId, onGameOver }: BilliardsClub3DPro
       cue.vz = Math.cos(aimAngle) * spd;
       power = 0;
       pottedThisTurn = 0;
-      if (isPlayerTurn) shotsTaken++;
+      if (isHumanTurn()) shotsTaken++;
       soundEngine.play('click');
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (phaseRef.current !== 'playing' || !isPlayerTurn || anyMovingPrev) return;
+      if (phaseRef.current !== 'playing' || !isHumanTurn() || anyMovingPrev) return;
       if ((e.target as HTMLElement)?.closest('button')) return;
       dragging = true;
       dragOrigin = { x: e.clientX, y: e.clientY };
@@ -562,10 +577,10 @@ export function BilliardsClub3D({ phase, runId, onGameOver }: BilliardsClub3DPro
 
     strikeRef.current = {
       adjust: (da: number) => {
-        if (isPlayerTurn && !anyMovingPrev) aimAngle += da;
+        if (isHumanTurn() && !anyMovingPrev) aimAngle += da;
       },
       strike: (p: number) => {
-        if (isPlayerTurn && !anyMovingPrev) shootCue(p);
+        if (isHumanTurn() && !anyMovingPrev) shootCue(p);
       },
     };
 
@@ -704,12 +719,12 @@ export function BilliardsClub3D({ phase, runId, onGameOver }: BilliardsClub3DPro
       if (anyMovingPrev && !moving) {
         if (pottedThisTurn === 0) {
           isPlayerTurn = !isPlayerTurn;
-          if (!isPlayerTurn) aiThinkTimer = 0.9;
+          if (!isPlayerTurn && vsModeRef.current === 'ai') aiThinkTimer = 0.9;
         }
       }
       anyMovingPrev = moving;
 
-      if (!moving && isPlayerTurn) {
+      if (!moving && isHumanTurn()) {
         if (keys['KeyA'] || keys['ArrowLeft']) aimAngle += 1.6 * dt;
         if (keys['KeyD'] || keys['ArrowRight']) aimAngle -= 1.6 * dt;
         if (keys['Space']) {
@@ -738,7 +753,7 @@ export function BilliardsClub3D({ phase, runId, onGameOver }: BilliardsClub3DPro
       } else {
         cueStick.visible = false;
         aimLine.visible = false;
-        if (!moving && !isPlayerTurn) {
+        if (!moving && !isPlayerTurn && vsModeRef.current === 'ai') {
           aiThinkTimer -= dt;
           if (aiThinkTimer <= 0) {
             const target = balls.find((b) => !b.isCue && !b.isEight && !b.pocketed) ?? balls[8];
@@ -759,7 +774,14 @@ export function BilliardsClub3D({ phase, runId, onGameOver }: BilliardsClub3DPro
         hudTimer = 0;
         const left = balls.filter((b) => !b.isCue && !b.pocketed).length;
         setHud({
-          turn: isPlayerTurn ? 'Your Shot' : 'Club AI Shot',
+          turn:
+            vsModeRef.current === 'local2p'
+              ? isPlayerTurn
+                ? 'Player 1 Shot'
+                : 'Player 2 Shot'
+              : isPlayerTurn
+              ? 'Your Shot'
+              : 'Club AI Shot',
           potted: playerScoreCount,
           aiPotted: aiScoreCount,
           power: Math.round(power * 100),
@@ -781,7 +803,7 @@ export function BilliardsClub3D({ phase, runId, onGameOver }: BilliardsClub3DPro
       window.removeEventListener('pointerup', onPointerUp);
       studio.dispose();
     };
-  }, [runId]);
+  }, [runId, vsMode]);
 
   return (
     <div className="relative w-full h-full">
@@ -789,20 +811,43 @@ export function BilliardsClub3D({ phase, runId, onGameOver }: BilliardsClub3DPro
 
       {phase === 'playing' && (
         <>
-          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none flex flex-wrap gap-2">
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Turn</div>
-              <div className="font-mono text-sm font-bold text-amber-400">{hud.turn}</div>
-            </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Potted</div>
-              <div className="font-mono text-base font-bold text-emerald-400 tabular-nums">
-                You {hud.potted} · AI {hud.aiPotted}
+          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 flex flex-col gap-2">
+            <div className="pointer-events-none flex flex-wrap gap-2">
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Turn</div>
+                <div className="font-mono text-sm font-bold text-amber-400">{hud.turn}</div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Potted</div>
+                <div className="font-mono text-base font-bold text-emerald-400 tabular-nums">
+                  {vsMode === 'local2p' ? `P1 ${hud.potted} · P2 ${hud.aiPotted}` : `You ${hud.potted} · AI ${hud.aiPotted}`}
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Cue Power</div>
+                <div className="font-mono text-base font-bold text-white tabular-nums">{hud.power}%</div>
               </div>
             </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Cue Power</div>
-              <div className="font-mono text-base font-bold text-white tabular-nums">{hud.power}%</div>
+
+            <div className="pointer-events-auto flex items-center gap-1 p-1 bg-[#0E131D]/90 border border-white/15 rounded-lg w-fit">
+              <button
+                type="button"
+                onClick={() => setVsMode('ai')}
+                className={`px-2.5 py-1 text-[11px] font-semibold rounded cursor-pointer ${
+                  vsMode === 'ai' ? 'arcade-accent-btn' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                vs Club AI
+              </button>
+              <button
+                type="button"
+                onClick={() => setVsMode('local2p')}
+                className={`px-2.5 py-1 text-[11px] font-semibold rounded cursor-pointer ${
+                  vsMode === 'local2p' ? 'arcade-accent-btn' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                2P Pass &amp; Play
+              </button>
             </div>
           </div>
 

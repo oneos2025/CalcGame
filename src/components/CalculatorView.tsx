@@ -151,7 +151,7 @@ export function CalculatorView({
             <button
               type="button"
               onClick={() => applyCalc(inputClearAll)}
-              className="px-3.5 sm:px-4 py-2 min-h-[38px] sm:min-h-[40px] bg-[#1D222B] hover:bg-[#2A313E] dark:bg-amber-500 dark:hover:bg-amber-400 text-white dark:text-[#0A0D13] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3.5 sm:px-4 py-2 min-h-[38px] sm:min-h-[40px] bg-[#1D222B] hover:bg-[#2A313E] dark:bg-[#1A2130] dark:hover:bg-[#252E42] dark:border dark:border-white/15 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Reset AC
             </button>
@@ -400,13 +400,6 @@ export function CalculatorView({
 
               <div className="pt-3 mt-3 border-t border-[#E5E8EE] dark:border-white/10 flex items-center justify-between text-[11px] text-slate-400 dark:text-slate-500">
                 <span>Keyboard: 0–9, + - * /, Enter, Esc</span>
-                <button
-                  type="button"
-                  onClick={onOpenGameHub}
-                  className="text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-amber-300 underline underline-offset-2 cursor-pointer"
-                >
-                  2048 =
-                </button>
               </div>
             </div>
           </aside>

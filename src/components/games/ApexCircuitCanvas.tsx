@@ -20,7 +20,7 @@ import {
   WORLD_WIDTH,
 } from '../../games/apex-circuit/engine';
 import { soundEngine } from '../../utils/audio';
-import { getGamepadInput } from '../../utils/gamepad';
+import { getGamepadInput, triggerGamepadRumble } from '../../utils/gamepad';
 import {
   createMountainRing,
   createSculptedBoulderGeometry,
@@ -209,6 +209,7 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onGa
   const speedRef = useRef<HTMLSpanElement>(null);
   const boostBarRef = useRef<HTMLDivElement>(null);
   const sectorRef = useRef<HTMLSpanElement>(null);
+  const raceStatusRef = useRef<HTMLSpanElement>(null);
 
   const phaseRef = useRef<ShellPhase>(phase);
   phaseRef.current = phase;
@@ -932,6 +933,32 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onGa
       boostPadMeshes.push(mesh);
     }
 
+    // Trackside Collectible 3D Nitro Energy Cells
+    const nitroCellMeshes: THREE.Group[] = stateRef.current.nitroCells.map((cell) => {
+      const grp = new THREE.Group();
+      const elev = getTrackElevationAtIndex(cell.segIndex);
+      grp.position.set(toWorldX(cell.x), elev + 1.15, toWorldZ(cell.y));
+      const core = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.95, 0),
+        new THREE.MeshStandardMaterial({
+          color: 0x22d3ee,
+          emissive: 0x06b6d4,
+          emissiveIntensity: 1.0,
+          roughness: 0.16,
+          metalness: 0.45,
+        })
+      );
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(1.25, 0.09, 8, 22),
+        new THREE.MeshBasicMaterial({ color: 0x67e8f9 })
+      );
+      halo.rotation.x = Math.PI * 0.5;
+      halo.position.y = -0.4;
+      grp.add(core, halo);
+      scene.add(grp);
+      return grp;
+    });
+
     // Dynamic 3D Tire Skid Marks on Asphalt
     const skidMesh = new THREE.InstancedMesh(
       new THREE.PlaneGeometry(1, 0.52),
@@ -1026,6 +1053,7 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onGa
 
     let padSoundCooldown = 0;
     let hitSoundCooldown = 0;
+    let finalLapMusicBoosted = false;
 
     const stopLoop = studio.startLoop((dt, elapsed) => {
       padSoundCooldown = Math.max(0, padSoundCooldown - dt);
@@ -1049,16 +1077,28 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onGa
           boost: keys.has(' ') || keys.has('shift') || touch.boost || (gp.connected && (gp.a || gp.b)),
         });
 
-        if (ev.boostPadHit && padSoundCooldown <= 0) {
-          soundEngine.play('pickup');
-          padSoundCooldown = 0.4;
+        if ((ev.boostPadHit || ev.nitroCellHit || ev.driftBoost) && padSoundCooldown <= 0) {
+          soundEngine.play(ev.driftBoost ? 'dash' : 'pickup');
+          triggerGamepadRumble('boost');
+          padSoundCooldown = 0.35;
         }
         if (ev.barrierHit && hitSoundCooldown <= 0) {
           soundEngine.play('hit');
+          triggerGamepadRumble('damage');
           hitSoundCooldown = 0.28;
         }
+        if (s.car.onKerb && s.car.speed > 180) {
+          triggerGamepadRumble('light');
+        }
         if (ev.checkpointHit) soundEngine.play('click');
-        if (ev.lapCompleted && !ev.raceFinished) soundEngine.play('lap');
+        if (ev.lapCompleted && !ev.raceFinished) {
+          soundEngine.play('lap');
+          triggerGamepadRumble('hit');
+        }
+        if (s.lap >= s.totalLaps && !finalLapMusicBoosted) {
+          finalLapMusicBoosted = true;
+          soundEngine.setMusicState('racing', 0.94);
+        }
 
         if (s.finished && !reportedFinishRef.current) {
           reportedFinishRef.current = true;
@@ -1157,9 +1197,19 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onGa
         mat.color.setHex(s.nextCheckpoint > idx ? 0x10b981 : 0x94a3b8);
       });
 
-      // Boost pad pulse
+      // Boost pad pulse & Nitro cell float
       boostPadMeshes.forEach((bm, idx) => {
         (bm.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.65 + 0.45 * Math.sin(elapsed * 6 + idx);
+      });
+      nitroCellMeshes.forEach((grp, idx) => {
+        const cell = s.nitroCells[idx];
+        if (!cell) return;
+        grp.visible = cell.active;
+        if (cell.active) {
+          const elev = getTrackElevationAtIndex(cell.segIndex);
+          grp.position.y = elev + 1.15 + Math.sin(elapsed * 4.5 + idx) * 0.25;
+          grp.rotation.y = elapsed * 2.6 + idx;
+        }
       });
 
       // Sync Skid Marks on Elevated Asphalt
@@ -1239,6 +1289,12 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onGa
       if (speedRef.current) speedRef.current.textContent = `${Math.round(s.car.speed * 0.56)} km/h`;
       if (boostBarRef.current) boostBarRef.current.style.transform = `scaleX(${(s.car.boostEnergy / 100).toFixed(3)})`;
       if (sectorRef.current) sectorRef.current.textContent = `S${Math.min(3, s.nextCheckpoint + 1)}/3`;
+      if (raceStatusRef.current) {
+        if (s.car.driftBoostTimer > 0) raceStatusRef.current.textContent = 'DRIFT SURGE';
+        else if (s.car.isDrafting) raceStatusRef.current.textContent = 'SLIPSTREAM';
+        else if (s.car.driftCharge >= 42) raceStatusRef.current.textContent = 'TURBO READY';
+        else raceStatusRef.current.textContent = '';
+      }
 
       drawMinimapCanvas(minimapCanvasRef.current, s);
     });
@@ -1305,6 +1361,7 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onGa
               <div className="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden min-w-[80px]">
                 <div ref={boostBarRef} className="h-full bg-sky-400 origin-left" style={{ transform: 'scaleX(1)' }} />
               </div>
+              <span ref={raceStatusRef} className="font-mono text-[10px] font-bold text-cyan-300 tabular-nums" />
               <span ref={sectorRef} className="font-mono text-[11px] font-semibold text-slate-300 tabular-nums">
                 S1/3
               </span>
