@@ -10,7 +10,13 @@ import {
   stepPulseDash,
 } from '../../games/pulse-dash/engine';
 import { soundEngine } from '../../utils/audio';
-import { createAirfoilWingGeometry, createBeveledBox } from '../../utils/threePrimitives';
+import { createSkyGradientDome, createTechPanelPBRTextures } from '../../utils/threeMaterials';
+import {
+  createAirfoilWingGeometry,
+  createBeveledBox,
+  createThrusterPlume,
+  updateShaderTime,
+} from '../../utils/threePrimitives';
 import { createRoundedBoxShape, createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 
@@ -225,22 +231,32 @@ export function PulseDashCanvas({ phase, runId, touchControls, onGameOver }: Pul
 
     const studio = createStudioScene(mount, {
       backgroundColor: 0x060913,
-      fogColor: 0x080c1a,
-      fogNear: 36,
-      fogFar: 112,
-      exposure: 1.18,
+      fogColor: 0x0c0a24,
+      fogExp2: 0.0082,
+      exposure: 1.2,
+      envTheme: 'neon',
+      bloom: { strength: 0.46, radius: 0.44, threshold: 0.8 },
     });
     const { scene, renderer, maxAnisotropy } = studio;
     renderer.domElement.setAttribute('data-testid', 'pulse-dash-canvas');
 
-    const camera = new THREE.PerspectiveCamera(44, 16 / 9, 0.5, 160);
+    const skyDome = createSkyGradientDome('#050314', '#1d0e42', '#6b185c', {
+      starDensity: 0.75,
+      cloudDensity: 0,
+      nebulaColor: 0xec4899,
+      sunDir: [0.32, 0.14, -0.94],
+      sunColor: 0xf43f5e,
+    });
+    scene.add(skyDome);
+
+    const camera = new THREE.PerspectiveCamera(44, 16 / 9, 0.5, 480);
     camera.position.set(3.5, 4.0, 16.5);
     camera.lookAt(5.0, 2.3, 0);
 
-    const hemi = new THREE.HemisphereLight(0xbae6fd, 0x1e1b4b, 0.9);
+    const hemi = new THREE.HemisphereLight(0xbae6fd, 0x1e1b4b, 0.95);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xf8fafc, 2.1);
+    const keyLight = new THREE.DirectionalLight(0xf8fafc, 2.2);
     keyLight.position.set(12, 22, 16);
     if (!studio.isSoftwareGl) {
       keyLight.castShadow = true;
@@ -252,7 +268,7 @@ export function PulseDashCanvas({ phase, runId, touchControls, onGameOver }: Pul
     }
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xec4899, 0.9);
+    const rimLight = new THREE.DirectionalLight(0xec4899, 1.05);
     rimLight.position.set(-14, 8, -12);
     scene.add(rimLight);
 
@@ -260,18 +276,37 @@ export function PulseDashCanvas({ phase, runId, touchControls, onGameOver }: Pul
     const courseGroup = new THREE.Group();
     scene.add(courseGroup);
 
-    // Scrolling Ground Floor
+    // Scrolling Ground Floor + Tech Panel Normal/Roughness & Outrun Sub-Grid
     let floorTex = createTrackTileTexture(stateRef.current.course.accentHex, maxAnisotropy);
     floorTex.repeat.set(90, 4);
+    const techPbr = createTechPanelPBRTextures('#0d1526', '#38bdf8', maxAnisotropy, 90, 4);
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
-      roughness: 0.35,
-      metalness: 0.45,
+      normalMap: techPbr.normalMap,
+      roughnessMap: techPbr.roughnessMap,
+      roughness: 0.34,
+      metalness: 0.52,
     });
     const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(360, 2.4, 8.5), floorMat);
     floorMesh.position.set(140, -1.2, 0);
     floorMesh.receiveShadow = true;
     scene.add(floorMesh);
+
+    const subGridTex = createTrackTileTexture(0xa855f7, maxAnisotropy);
+    subGridTex.repeat.set(120, 24);
+    const subGrid = new THREE.Mesh(
+      new THREE.PlaneGeometry(420, 90),
+      new THREE.MeshStandardMaterial({
+        map: subGridTex,
+        roughness: 0.55,
+        metalness: 0.4,
+        emissive: 0x3b0764,
+        emissiveIntensity: 0.35,
+      })
+    );
+    subGrid.rotation.x = -Math.PI * 0.5;
+    subGrid.position.set(140, -2.5, -24);
+    scene.add(subGrid);
 
     // Ground Cylindrical Neon Conduit Rails
     const railMat = new THREE.MeshBasicMaterial({ color: stateRef.current.course.accentHex });
@@ -284,12 +319,19 @@ export function PulseDashCanvas({ phase, runId, touchControls, onGameOver }: Pul
     scene.add(frontRail, backRail);
 
     // Beat-Synced Beveled Background Equalizer Monoliths
+    const monoPbr = createTechPanelPBRTextures('#0f172a', '#22d3ee', maxAnisotropy, 1, 3);
     const monolithMat = new THREE.MeshStandardMaterial({
-      color: 0x0f172a,
-      roughness: 0.42,
-      metalness: 0.55,
+      map: monoPbr.map,
+      normalMap: monoPbr.normalMap,
+      roughnessMap: monoPbr.roughnessMap,
+      roughness: 0.4,
+      metalness: 0.62,
     });
-    const monolithTrimMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const monolithTrimMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 1.4,
+    });
     const monoliths: { group: THREE.Group; baseIdx: number; baseH: number }[] = [];
     for (let i = 0; i < MONOLITH_COUNT; i++) {
       const g = new THREE.Group();
@@ -367,9 +409,9 @@ export function PulseDashCanvas({ phase, runId, touchControls, onGameOver }: Pul
     const thrusterBell = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.28, 14), wingMat);
     thrusterBell.rotation.z = Math.PI * 0.5;
     thrusterBell.position.set(-0.92, -0.36, 0);
-    const thruster = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.52, 12), accentGlowMat);
-    thruster.rotation.z = Math.PI * 0.5;
-    thruster.position.set(-1.18, -0.36, 0);
+    const thruster = createThrusterPlume(0xf97316, 0xfffbeb, 0.18, 0.72);
+    thruster.rotation.z = -Math.PI * 0.5;
+    thruster.position.set(-1.05, -0.36, 0);
     shipPod.add(podBody, shuttleWings, thrusterBell, thruster);
     shipPod.visible = false;
     playerScaleGroup.add(shipPod);
@@ -432,6 +474,7 @@ export function PulseDashCanvas({ phase, runId, touchControls, onGameOver }: Pul
 
       railMat.color.setHex(accent);
       monolithTrimMat.color.setHex(accent);
+      monolithTrimMat.emissive.setHex(accent);
       rimLight.color.setHex(secondary);
 
       const blockMat = new THREE.MeshStandardMaterial({
@@ -762,8 +805,10 @@ export function PulseDashCanvas({ phase, runId, touchControls, onGameOver }: Pul
       const targetCamY = 3.9 + Math.max(0, s.playerY - 1.5) * 0.55;
       camera.position.set(s.playerX + camLeadX, targetCamY, camZ);
       camera.lookAt(s.playerX + camLeadX + 1.4, 2.3 + Math.max(0, s.playerY - 1.5) * 0.4, 0);
+      skyDome.position.x = s.playerX;
+      updateShaderTime(skyDome.material, s.elapsed);
 
-      renderer.render(scene, camera);
+      studio.render(camera);
     });
 
     return () => {

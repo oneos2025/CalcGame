@@ -5,14 +5,17 @@ import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
 import {
   addThreePointLighting,
-  createBrushedMetalTexture,
+  createMetalPBRTextures,
   createParticlePool,
+  createRockPBRTextures,
   createSkyGradientDome,
+  createStoneMasonryTextures,
 } from '../../utils/threeMaterials';
 import {
-  addAtmosphericSkyElements,
   createAnimatedWaterMaterial,
   createBeveledBox,
+  createConiferTreeGroup,
+  createMountainRing,
   createSculptedBoulderGeometry,
   updateShaderTime,
 } from '../../utils/threePrimitives';
@@ -35,31 +38,39 @@ interface GateBuoy {
   ring: THREE.Mesh;
 }
 
-function buildSpeedboat(hullTex: THREE.CanvasTexture): THREE.Group {
+function buildSpeedboat(hullPbr: ReturnType<typeof createMetalPBRTextures>): THREE.Group {
   const g = new THREE.Group();
   const hullMat = new THREE.MeshPhysicalMaterial({
     color: 0xdc2626,
-    map: hullTex,
-    roughness: 0.22,
-    metalness: 0.48,
-    clearcoat: 0.88,
-    clearcoatRoughness: 0.1,
+    map: hullPbr.map,
+    normalMap: hullPbr.normalMap,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: hullPbr.roughnessMap,
+    roughness: 0.2,
+    metalness: 0.5,
+    clearcoat: 0.92,
+    clearcoatRoughness: 0.08,
   });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.28, metalness: 0.32 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.38, metalness: 0.78 });
-  const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.25, metalness: 0.85 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.26, metalness: 0.35 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.36, metalness: 0.82 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.22, metalness: 0.9 });
+  const navLightMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xfef3c7,
+    emissiveIntensity: 1.5,
+  });
   const glassMat = new THREE.MeshPhysicalMaterial({
     color: 0x7dd3fc,
     roughness: 0.08,
-    metalness: 0.1,
+    metalness: 0.12,
     transmission: 0.42,
     transparent: true,
     opacity: 0.86,
   });
 
-  // Sculpted tapered deep-V speedboat planform (extruded upward then beveled)
+  // Sculpted tapered deep-V speedboat planform
   const planShape = new THREE.Shape();
-  planShape.moveTo(0, 2.75); // Sharp pointed bow
+  planShape.moveTo(0, 2.75);
   planShape.quadraticCurveTo(0.82, 1.45, 0.84, -0.3);
   planShape.lineTo(0.78, -1.78);
   planShape.lineTo(-0.78, -1.78);
@@ -80,7 +91,7 @@ function buildSpeedboat(hullTex: THREE.CanvasTexture): THREE.Group {
   hull.castShadow = true;
   g.add(hull);
 
-  // Inner white fiberglass deck inlay + recessed cockpit well
+  // White racing trim stripes along flanks + fiberglass deck inlay + recessed cockpit well
   const deckInlay = new THREE.Mesh(createBeveledBox(1.18, 0.12, 2.9, 0.05, 2), trimMat);
   deckInlay.position.set(0, 0.54, 0.18);
   g.add(deckInlay);
@@ -89,12 +100,23 @@ function buildSpeedboat(hullTex: THREE.CanvasTexture): THREE.Group {
   well.position.set(0, 0.58, -0.18);
   g.add(well);
 
-  // Twin racing bucket bolsters inside cockpit
+  // Helm dashboard console & steering wheel
+  const consoleBox = new THREE.Mesh(createBeveledBox(0.72, 0.24, 0.26, 0.04, 2), darkMat);
+  consoleBox.position.set(0, 0.72, 0.34);
+  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.024, 8, 16), brassMat);
+  wheel.position.set(0.18, 0.84, 0.24);
+  wheel.rotation.x = 0.42;
+  g.add(consoleBox, wheel);
+
+  // Twin racing bucket bolsters & driver figure inside cockpit
   for (const sx of [-0.26, 0.26]) {
     const seat = new THREE.Mesh(createBeveledBox(0.32, 0.36, 0.38, 0.08, 2), hullMat);
     seat.position.set(sx, 0.76, -0.34);
     g.add(seat);
   }
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), trimMat);
+  helmet.position.set(0.22, 1.0, -0.25);
+  g.add(helmet);
 
   // Swept aerodynamic polycarbonate wrap-around canopy
   const canopyProfile = new THREE.Shape();
@@ -118,7 +140,7 @@ function buildSpeedboat(hullTex: THREE.CanvasTexture): THREE.Group {
   canopy.position.set(0, 0.76, 0.35);
   g.add(canopy);
 
-  // Sculpted bow intake louvers & stainless bow grab rail
+  // Stainless/brass bow grab rail & bow navigation lamp
   const railCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-0.46, 0.62, 1.15),
     new THREE.Vector3(-0.24, 0.66, 2.05),
@@ -127,7 +149,9 @@ function buildSpeedboat(hullTex: THREE.CanvasTexture): THREE.Group {
     new THREE.Vector3(0.46, 0.62, 1.15),
   ]);
   const rail = new THREE.Mesh(new THREE.TubeGeometry(railCurve, 16, 0.025, 6, false), brassMat);
-  g.add(rail);
+  const bowLamp = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), navLightMat);
+  bowLamp.position.set(0, 0.64, 2.55);
+  g.add(rail, bowLamp);
 
   // Twin sculpted outboard racing motors + skegs + brass props
   const cowlGeo = createBeveledBox(0.28, 0.42, 0.46, 0.06, 2);
@@ -168,20 +192,20 @@ export function CrimsonWake3D({ phase, runId, touchControls, onGameOver }: Crims
     const studio = createStudioScene(mountEl, {
       backgroundColor: 0x0b2640,
       fogColor: 0x5c9ac4,
-      fogNear: 55,
-      fogFar: 230,
+      fogExp2: 0.0046,
       exposure: 1.14,
+      envTheme: 'coastal',
+      bloom: { strength: 0.36, radius: 0.42, threshold: 0.88 },
     });
-    const { scene, renderer, isSoftwareGl, maxAnisotropy } = studio;
+    const { scene, isSoftwareGl, maxAnisotropy } = studio;
 
-    scene.add(createSkyGradientDome('#0d2d52', '#4c8fc4', '#f8d2a0'));
-    addAtmosphericSkyElements(scene, {
-      sunPos: [85, 62, -165],
-      sunColor: 'rgba(255, 232, 185, 0.94)',
-      cloudCount: 10,
-      cloudRadius: 195,
-      cloudY: 56,
+    const skyDome = createSkyGradientDome('#0d2d52', '#4c8fc4', '#f8d2a0', {
+      sunDir: [0.42, 0.32, -0.85],
+      sunColor: 0xfff0c4,
+      cloudDensity: 0.65,
+      starDensity: 0,
     });
+    scene.add(skyDome);
 
     const rig = addThreePointLighting(scene, {
       keyColor: 0xffe8c2,
@@ -189,44 +213,63 @@ export function CrimsonWake3D({ phase, runId, touchControls, onGameOver }: Crims
       keyPos: [34, 48, 22],
       hemiSky: 0x93c5fd,
       hemiGround: 0x0c4a6e,
-      hemiIntensity: 0.72,
+      hemiIntensity: 0.74,
       rimColor: 0x38bdf8,
-      rimIntensity: 0.85,
+      rimIntensity: 0.88,
       shadowBounds: 48,
       castShadow: !isSoftwareGl,
     });
 
-    // Animated physical harbor ocean surface
-    const oceanGeo = new THREE.PlaneGeometry(420, 420, 68, 68);
+    // Animated physical coastal ocean surface with Fresnel & foam
+    const oceanGeo = new THREE.PlaneGeometry(460, 460, 72, 72);
     oceanGeo.rotateX(-Math.PI / 2);
     const oceanMat = createAnimatedWaterMaterial({
       color: 0x075985,
       emissive: 0x03283d,
       waveAmp: 0.36,
       waveFreq: 0.12,
+      foamColor: 0xe6f7ff,
+      skyReflectColor: 0x7dd3fc,
     });
     const ocean = new THREE.Mesh(oceanGeo, oceanMat);
     ocean.receiveShadow = true;
     scene.add(ocean);
 
-    // Sculpted basalt volcanic sea-stack islands + shoreline foam collars
+    // Distant Coastal Bay Mountain Horizon Ring
+    scene.add(
+      createMountainRing({
+        innerRadius: 138,
+        outerRadius: 270,
+        height: 44,
+        seed: 2.9,
+        baseColor: 0x243b4a,
+        midColor: 0x456673,
+        peakColor: 0xdbeafe,
+        snowLine: 0.76,
+      })
+    );
+
+    // High-detail mossy volcanic sea-stack islands + shoreline foam collars + coastal pine stands
+    const rockPbr = createRockPBRTextures([90, 98, 110], [48, 84, 52], maxAnisotropy, 3, 3);
     const islandCount = 34;
-    const islandGeo = createSculptedBoulderGeometry(8.2, 2, 17, {
+    const islandGeo = createSculptedBoulderGeometry(8.2, 3, 17, {
       flattenBottom: true,
       squashY: 2.0,
-      crag: 0.36,
+      crag: 0.38,
+      baseColor: 0x626e7e,
+      topColor: 0x3b6e44,
+      creviceColor: 0x252d38,
     });
-    const islandMat = new THREE.MeshStandardMaterial({ color: 0x3f4956, roughness: 0.88, metalness: 0.06 });
+    const islandMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      map: rockPbr.map,
+      normalMap: rockPbr.normalMap,
+      normalScale: new THREE.Vector2(1.0, 1.0),
+      roughnessMap: rockPbr.roughnessMap,
+      roughness: 0.88,
+      metalness: 0.05,
+    });
     const islands = new THREE.InstancedMesh(islandGeo, islandMat, islandCount);
-    const foamGeo = new THREE.RingGeometry(6.8, 8.6, 22);
-    foamGeo.rotateX(-Math.PI * 0.5);
-    const foamMat = new THREE.MeshBasicMaterial({
-      color: 0xe0f2fe,
-      transparent: true,
-      opacity: 0.42,
-      depthWrite: false,
-    });
-    const islandFoam = new THREE.InstancedMesh(foamGeo, foamMat, islandCount);
     const dummy = new THREE.Object3D();
     for (let i = 0; i < islandCount; i++) {
       const a = (i / islandCount) * Math.PI * 2;
@@ -240,16 +283,57 @@ export function CrimsonWake3D({ phase, runId, touchControls, onGameOver }: Crims
       dummy.updateMatrix();
       islands.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(ix, 0.22, iz);
-      dummy.scale.set(sc * 1.1, 1, sc * 1.1);
-      dummy.updateMatrix();
-      islandFoam.setMatrixAt(i, dummy.matrix);
+      if (i % 5 === 0) {
+        const tree = createConiferTreeGroup({ scale: sc * 0.72 });
+        tree.position.set(ix + 1.5, 4.8 * sc, iz - 1.0);
+        scene.add(tree);
+      }
     }
     islands.instanceMatrix.needsUpdate = true;
-    islandFoam.instanceMatrix.needsUpdate = true;
-    scene.add(islands, islandFoam);
+    scene.add(islands);
 
-    // 10 Harbor Checkpoint Gates with LatheGeometry tapered spar buoys + curved pylon hoop
+    // Harbor Lighthouse & Stone Foundation Stack at north-center harbor islet
+    const stonePbr = createStoneMasonryTextures(maxAnisotropy, 3, 5, [195, 202, 212]);
+    const lighthouseGrp = new THREE.Group();
+    lighthouseGrp.position.set(0, 0, -24);
+    const lhRock = new THREE.Mesh(islandGeo, islandMat);
+    lhRock.scale.set(1.25, 0.65, 1.25);
+    lhRock.position.y = 1.6;
+    const lhTower = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.5, 2.25, 15, 18),
+      new THREE.MeshStandardMaterial({
+        map: stonePbr.map,
+        normalMap: stonePbr.normalMap,
+        roughnessMap: stonePbr.roughnessMap,
+        roughness: 0.78,
+      })
+    );
+    lhTower.position.y = 10.5;
+    lhTower.castShadow = !isSoftwareGl;
+    const lhGallery = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.0, 1.85, 0.8, 18),
+      new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35 })
+    );
+    lhGallery.position.y = 18.2;
+    const lhLantern = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.25, 1.25, 1.9, 14),
+      new THREE.MeshStandardMaterial({
+        color: 0xfef9c3,
+        emissive: 0xfde047,
+        emissiveIntensity: 2.1,
+        roughness: 0.1,
+      })
+    );
+    lhLantern.position.y = 19.5;
+    const lhCap = new THREE.Mesh(
+      new THREE.ConeGeometry(1.6, 1.8, 16),
+      new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.38 })
+    );
+    lhCap.position.y = 21.3;
+    lighthouseGrp.add(lhRock, lhTower, lhGallery, lhLantern, lhCap);
+    scene.add(lighthouseGrp);
+
+    // 10 Harbor Checkpoint Gates with LatheGeometry tapered spar buoys, top strobes & curved pylon hoop
     const gateCount = 10;
     const gates: GateBuoy[] = [];
     const buoyPts = [
@@ -264,12 +348,18 @@ export function CrimsonWake3D({ phase, runId, touchControls, onGameOver }: Crims
     const activeMat = new THREE.MeshStandardMaterial({
       color: 0xf59e0b,
       emissive: 0xd97706,
-      emissiveIntensity: 0.85,
+      emissiveIntensity: 1.45,
       roughness: 0.25,
       metalness: 0.4,
     });
     const idleMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.42, metalness: 0.45 });
+    const strobeMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xfbbf24,
+      emissiveIntensity: 1.5,
+    });
     const ringGeo = new THREE.TorusGeometry(4.2, 0.22, 12, 32);
+    const strobeGeo = new THREE.SphereGeometry(0.22, 10, 8);
 
     for (let i = 0; i < gateCount; i++) {
       const a = (i / gateCount) * Math.PI * 2;
@@ -284,11 +374,15 @@ export function CrimsonWake3D({ phase, runId, touchControls, onGameOver }: Crims
 
       const lb = new THREE.Mesh(buoyGeo, idleMat);
       lb.position.set(-4.8, 0.1, 0);
+      const ls = new THREE.Mesh(strobeGeo, strobeMat);
+      ls.position.set(-4.8, 2.25, 0);
       const rb = new THREE.Mesh(buoyGeo, idleMat);
       rb.position.set(4.8, 0.1, 0);
+      const rs = new THREE.Mesh(strobeGeo, strobeMat);
+      rs.position.set(4.8, 2.25, 0);
       const ring = new THREE.Mesh(ringGeo, i === 0 ? activeMat : idleMat);
       ring.position.set(0, 1.25, 0);
-      gg.add(lb, rb, ring);
+      gg.add(lb, ls, rb, rs, ring);
       scene.add(gg);
 
       gates.push({ x: gx, z: gz, tx, tz, group: gg, ring });
@@ -307,7 +401,7 @@ export function CrimsonWake3D({ phase, runId, touchControls, onGameOver }: Crims
     const hornMat = new THREE.MeshStandardMaterial({
       color: 0xef4444,
       emissive: 0x991b1b,
-      emissiveIntensity: 0.75,
+      emissiveIntensity: 1.25,
       roughness: 0.3,
     });
     const hornDirs: [number, number, number][] = [
@@ -343,13 +437,13 @@ export function CrimsonWake3D({ phase, runId, touchControls, onGameOver }: Crims
       mines.push({ x: mx, z: mz, mesh: mg });
     }
 
-    const boatTex = createBrushedMetalTexture('#dc2626', maxAnisotropy, 1, 1);
-    const boat = buildSpeedboat(boatTex);
+    const hullPbr = createMetalPBRTextures('#dc2626', maxAnisotropy, 1, 1);
+    const boat = buildSpeedboat(hullPbr);
     scene.add(boat);
 
     const particles = createParticlePool(scene, 130);
 
-    const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 300);
+    const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 520);
     const handleResize = () => studio.resize(mountEl.clientWidth, mountEl.clientHeight, camera);
     handleResize();
     const ro = new ResizeObserver(handleResize);
@@ -403,6 +497,7 @@ export function CrimsonWake3D({ phase, runId, touchControls, onGameOver }: Crims
       boat.rotation.set(0, heading, 0);
       camera.position.set(bx - Math.sin(heading) * 10.5, 4.4, bz - Math.cos(heading) * 10.5);
       camera.lookAt(bx + Math.sin(heading) * 9, 0.9, bz + Math.cos(heading) * 9);
+      skyDome.position.copy(camera.position);
       setHud({ lap: 1, gate: 1, totalGates: gateCount, knots: 0, elapsed: 0, boost: 100 });
     };
     resetRun();
@@ -427,6 +522,7 @@ export function CrimsonWake3D({ phase, runId, touchControls, onGameOver }: Crims
     const camTarget = new THREE.Vector3();
 
     const stopLoop = studio.startLoop((dt, elapsed) => {
+      updateShaderTime(skyDome.material, elapsed);
       updateShaderTime(oceanMat, elapsed);
       for (let i = 0; i < mines.length; i++) {
         mines[i].mesh.position.y = 0.32 + Math.sin(elapsed * 2.5 + i) * 0.18;
@@ -439,12 +535,13 @@ export function CrimsonWake3D({ phase, runId, touchControls, onGameOver }: Crims
         boat.rotation.set(-0.04, -a, 0.18);
         camera.position.set(Math.cos(a - 0.18) * 70, 5.2, Math.sin(a - 0.18) * 70);
         camera.lookAt(boat.position);
-        renderer.render(scene, camera);
+        skyDome.position.copy(camera.position);
+        studio.render(camera);
         return;
       }
 
       if (phaseRef.current !== 'playing') {
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
@@ -537,6 +634,7 @@ export function CrimsonWake3D({ phase, runId, touchControls, onGameOver }: Crims
         Math.min(1, dt * 7.5)
       );
       camera.lookAt(bx + Math.sin(heading) * 9, 0.9, bz + Math.cos(heading) * 9);
+      skyDome.position.copy(camera.position);
       rig.updateKeyTarget(bx, 0, bz, 34, 48, 22);
 
       hudTimer += dt;
@@ -556,7 +654,7 @@ export function CrimsonWake3D({ phase, runId, touchControls, onGameOver }: Crims
         finishRun();
       }
 
-      renderer.render(scene, camera);
+      studio.render(camera);
     });
 
     return () => {

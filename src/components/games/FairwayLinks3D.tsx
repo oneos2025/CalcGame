@@ -4,15 +4,18 @@ import { soundEngine } from '../../utils/audio';
 import {
   addThreePointLighting,
   createParticlePool,
+  createRockPBRTextures,
   createSandstoneStrataTextures,
   createSkyGradientDome,
-  createTurfTexture,
-  createWoodGrainTexture,
+  createTurfPBRTextures,
+  createWoodPBRTextures,
 } from '../../utils/threeMaterials';
 import {
   addAtmosphericSkyElements,
   createAnimatedWaterMaterial,
   createBeveledBox,
+  createConiferTreeGroup,
+  createMountainRing,
   createSculptedBoulderGeometry,
   updateShaderTime,
 } from '../../utils/threePrimitives';
@@ -171,14 +174,19 @@ export function FairwayLinks3D({ phase, runId, onGameOver }: FairwayLinks3DProps
 
     const studio = createStudioScene(mountEl, {
       backgroundColor: 0x0f253d,
-      fogColor: 0x6ea6cc,
-      fogNear: 48,
-      fogFar: 185,
+      fogColor: 0x7cb0d4,
+      fogExp2: 0.0052,
       exposure: 1.12,
+      envTheme: 'coastal',
+      bloom: { strength: 0.28, radius: 0.4, threshold: 0.9 },
     });
-    const { scene, renderer, isSoftwareGl, maxAnisotropy } = studio;
+    const { scene, isSoftwareGl, maxAnisotropy } = studio;
 
-    scene.add(createSkyGradientDome('#14355e', '#65a2cf', '#fbd09d'));
+    const skyDome = createSkyGradientDome('#14355e', '#65a2cf', '#fbd09d', {
+      cloudDensity: 0.62,
+      starDensity: 0,
+    });
+    scene.add(skyDome);
     addAtmosphericSkyElements(scene, {
       sunPos: [70, 58, -145],
       sunColor: 'rgba(255, 240, 198, 0.94)',
@@ -189,23 +197,43 @@ export function FairwayLinks3D({ phase, runId, onGameOver }: FairwayLinks3DProps
 
     addThreePointLighting(scene, {
       keyColor: 0xffe4b8,
-      keyIntensity: 2.4,
+      keyIntensity: 2.45,
       keyPos: [22, 36, 18],
       hemiSky: 0xbae6fd,
       hemiGround: 0x14532d,
-      hemiIntensity: 0.75,
+      hemiIntensity: 0.78,
       rimColor: 0xfbbf24,
-      rimIntensity: 0.7,
+      rimIntensity: 0.72,
       shadowBounds: 30,
       castShadow: !isSoftwareGl,
     });
 
-    const turfTex = createTurfTexture(maxAnisotropy, 4, 8);
-    const woodTex = createWoodGrainTexture('#6e4221', '#462812', maxAnisotropy, 2, 2);
-    const { map: sandMap, bumpMap: sandBump } = createSandstoneStrataTextures(maxAnisotropy, 3, 3);
+    const turfPbr = createTurfPBRTextures(maxAnisotropy, 4, 8);
+    const woodPbr = createWoodPBRTextures('#6e4221', '#462812', maxAnisotropy, 2, 2);
+    const {
+      map: sandMap,
+      bumpMap: sandBump,
+      normalMap: sandNormal,
+      roughnessMap: sandRough,
+    } = createSandstoneStrataTextures(maxAnisotropy, 3, 3);
+    const cliffRockPbr = createRockPBRTextures([96, 102, 112], [54, 86, 56], maxAnisotropy, 3, 3);
 
-    // Animated coastal ocean surrounding cliff islands
-    const oceanGeo = new THREE.PlaneGeometry(240, 240, 60, 60);
+    // Distant Coastal Archipelago Mountain Ring
+    scene.add(
+      createMountainRing({
+        innerRadius: 85,
+        outerRadius: 185,
+        height: 32,
+        seed: 2.3,
+        baseColor: 0x2d5044,
+        midColor: 0x486972,
+        peakColor: 0xdbeafe,
+        snowLine: 0.85,
+      })
+    );
+
+    // Animated coastal ocean with Fresnel sky reflection + caustics + sea foam
+    const oceanGeo = new THREE.PlaneGeometry(240, 240, 64, 64);
     oceanGeo.rotateX(-Math.PI / 2);
     const oceanMat = createAnimatedWaterMaterial({
       color: 0x0b527a,
@@ -220,24 +248,61 @@ export function FairwayLinks3D({ phase, runId, onGameOver }: FairwayLinks3DProps
     const courseGroup = new THREE.Group();
     scene.add(courseGroup);
 
-    const turfMat = new THREE.MeshStandardMaterial({ map: turfTex, roughness: 0.78 });
-    const railMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.45, metalness: 0.14 });
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.25, metalness: 0.85 });
+    const turfMat = new THREE.MeshStandardMaterial({
+      map: turfPbr.map,
+      normalMap: turfPbr.normalMap,
+      roughnessMap: turfPbr.roughnessMap,
+      roughness: 0.78,
+    });
+    const railMat = new THREE.MeshStandardMaterial({
+      map: woodPbr.map,
+      normalMap: woodPbr.normalMap,
+      normalScale: new THREE.Vector2(0.28, 0.28),
+      roughnessMap: woodPbr.roughnessMap,
+      roughness: 0.64,
+      metalness: 0.06,
+    });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.24, metalness: 0.88 });
     const bunkerMat = new THREE.MeshStandardMaterial({
       map: sandMap,
       bumpMap: sandBump,
       bumpScale: 0.15,
+      normalMap: sandNormal,
+      roughnessMap: sandRough,
       color: 0xf3d49b,
       roughness: 0.92,
     });
     const moverMat = new THREE.MeshPhysicalMaterial({
       color: 0xdc2626,
-      roughness: 0.3,
+      roughness: 0.28,
       metalness: 0.35,
-      clearcoat: 0.65,
+      clearcoat: 0.7,
     });
-    const cliffMat = new THREE.MeshStandardMaterial({ color: 0x454f5e, roughness: 0.88, metalness: 0.06 });
-    const cliffBoulderGeo = createSculptedBoulderGeometry(4.4, 2, 7, { flattenBottom: true, squashY: 0.55, crag: 0.32 });
+    const cliffMat = new THREE.MeshStandardMaterial({
+      map: cliffRockPbr.map,
+      normalMap: cliffRockPbr.normalMap,
+      roughnessMap: cliffRockPbr.roughnessMap,
+      roughness: 0.86,
+      metalness: 0.05,
+      vertexColors: true,
+    });
+    const cliffSlabMat = new THREE.MeshStandardMaterial({
+      map: cliffRockPbr.map,
+      normalMap: cliffRockPbr.normalMap,
+      roughnessMap: cliffRockPbr.roughnessMap,
+      color: 0x6b7280,
+      roughness: 0.88,
+    });
+    const cliffBoulderGeo = createSculptedBoulderGeometry(4.6, 3, 7, {
+      flattenBottom: true,
+      squashY: 0.6,
+      crag: 0.34,
+      baseColor: 0xc2c8d2,
+      topColor: 0x5d8258,
+      creviceColor: 0x3b424c,
+    });
+    const pineTrunkMat = new THREE.MeshStandardMaterial({ color: 0x5b3b24, roughness: 0.9 });
+    const pineLeafMat = new THREE.MeshStandardMaterial({ color: 0x1e5c3a, roughness: 0.76 });
 
     // Golf ball & billowing pennant flagstick
     const ballMesh = new THREE.Mesh(
@@ -295,7 +360,7 @@ export function FairwayLinks3D({ phase, runId, onGameOver }: FairwayLinks3DProps
 
     const particles = createParticlePool(scene, 90);
 
-    const camera = new THREE.PerspectiveCamera(48, 1, 0.3, 240);
+    const camera = new THREE.PerspectiveCamera(48, 1, 0.3, 480);
     const handleResize = () => studio.resize(mountEl.clientWidth, mountEl.clientHeight, camera);
     handleResize();
     const ro = new ResizeObserver(handleResize);
@@ -320,18 +385,62 @@ export function FairwayLinks3D({ phase, runId, onGameOver }: FairwayLinks3DProps
       moverMesh = null;
       const h = HOLES[idx];
 
-      // Beveled stone cliff island + organic boulders clustered around underside
-      const cliffTop = new THREE.Mesh(createBeveledBox(18.6, 0.9, 25.6, 0.3, 2), cliffMat);
-      cliffTop.position.y = -0.62;
+      // Sculpted basalt & mossy turf coastal cliff island + pine trees + lighthouse outcrop
+      const cliffTop = new THREE.Mesh(createBeveledBox(20.4, 0.95, 27.6, 0.42, 2), cliffSlabMat);
+      cliffTop.position.y = -0.64;
+      cliffTop.receiveShadow = true;
       courseGroup.add(cliffTop);
 
-      for (let bi = 0; bi < 10; bi++) {
-        const ang = (bi / 10) * Math.PI * 2;
+      for (let bi = 0; bi < 14; bi++) {
+        const ang = (bi / 14) * Math.PI * 2;
         const b = new THREE.Mesh(cliffBoulderGeo, cliffMat);
-        b.position.set(Math.cos(ang) * 9.6, -2.95, Math.sin(ang) * 13.4);
-        b.rotation.y = ang;
+        b.position.set(Math.cos(ang) * 11.4, -2.85, Math.sin(ang) * 15.2);
+        b.scale.setScalar(0.84);
+        b.rotation.y = ang * 1.7;
         courseGroup.add(b);
       }
+
+      // Coastal pines & wooden tee bench outside hole boundaries
+      for (const [px, pz, sc] of [
+        [-9.1, -11.4, 0.62],
+        [9.2, -10.8, 0.58],
+        [9.4, 9.6, 0.65],
+        [-9.4, 10.2, 0.56],
+      ] as [number, number, number][]) {
+        const pine = createConiferTreeGroup({
+          trunkMat: pineTrunkMat,
+          foliageMat: pineLeafMat,
+          scale: sc,
+        });
+        pine.position.set(px, -0.2, pz);
+        courseGroup.add(pine);
+      }
+
+      // Coastal beacon lighthouse on far northwest sea stack
+      const lhOutcrop = new THREE.Mesh(cliffBoulderGeo, cliffMat);
+      lhOutcrop.position.set(-13.5, -1.6, -15.5);
+      lhOutcrop.scale.set(0.85, 0.95, 0.85);
+      const lhTower = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.65, 1.05, 5.2, 14),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 })
+      );
+      lhTower.position.set(-13.5, 2.2, -15.5);
+      const lhBand = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.81, 0.92, 1.5, 14),
+        new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 })
+      );
+      lhBand.position.set(-13.5, 2.1, -15.5);
+      const lhLantern = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.55, 0.55, 0.85, 12),
+        new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfbbf24, emissiveIntensity: 1.5 })
+      );
+      lhLantern.position.set(-13.5, 5.1, -15.5);
+      const lhCap = new THREE.Mesh(
+        new THREE.ConeGeometry(0.75, 0.75, 12),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 })
+      );
+      lhCap.position.set(-13.5, 5.9, -15.5);
+      courseGroup.add(lhOutcrop, lhTower, lhBand, lhLantern, lhCap);
 
       for (const [gx, gz, hw, hd] of h.bounds) {
         const gm = new THREE.Mesh(createBeveledBox(hw * 2, 0.22, hd * 2, 0.06, 2), turfMat);
@@ -486,6 +595,7 @@ export function FairwayLinks3D({ phase, runId, onGameOver }: FairwayLinks3DProps
     let hudTimer = 0;
 
     const stopLoop = studio.startLoop((dt, elapsed) => {
+      updateShaderTime(skyDome.material, elapsed);
       updateShaderTime(oceanMat, elapsed);
       flagCloth.rotation.y = Math.sin(elapsed * 3.8) * 0.16;
 
@@ -500,12 +610,12 @@ export function FairwayLinks3D({ phase, runId, onGameOver }: FairwayLinks3DProps
         const a = elapsed * 0.25;
         camera.position.set(Math.cos(a) * 16, 13, Math.sin(a) * 16);
         camera.lookAt(0, 0, 0);
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
       if (phaseRef.current !== 'playing') {
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
@@ -649,7 +759,7 @@ export function FairwayLinks3D({ phase, runId, onGameOver }: FairwayLinks3DProps
         });
       }
 
-      renderer.render(scene, camera);
+      studio.render(camera);
     });
 
     return () => {

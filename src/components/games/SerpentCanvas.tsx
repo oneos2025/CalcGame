@@ -10,6 +10,7 @@ import {
   stepSerpent,
 } from '../../games/serpent/engine';
 import { soundEngine } from '../../utils/audio';
+import { createMetalPBRTextures, createStoneMasonryTextures } from '../../utils/threeMaterials';
 import { createBeveledBox } from '../../utils/threePrimitives';
 import { createContactShadowTexture, createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
@@ -91,16 +92,16 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onGameOv
     if (!mount) return;
 
     const studio = createStudioScene(mount, {
-      backgroundColor: 0x0b0f17,
-      fogColor: 0x0b0f17,
-      fogNear: 38,
-      fogFar: 92,
-      exposure: 1.15,
+      backgroundColor: 0x0a0e16,
+      fogExp2: 0.011,
+      exposure: 1.16,
+      envTheme: 'warm-parlor',
+      bloom: { strength: 0.38, radius: 0.4, threshold: 0.84 },
     });
-    const { scene, renderer } = studio;
+    const { scene, renderer, maxAnisotropy } = studio;
     renderer.domElement.setAttribute('data-testid', 'serpent-canvas');
 
-    const camera = new THREE.PerspectiveCamera(42, 1, 0.5, 140);
+    const camera = new THREE.PerspectiveCamera(42, 1, 0.5, 160);
     camera.position.set(0, 25.0, 15.0);
     camera.lookAt(0, -0.3, 0.5);
 
@@ -121,27 +122,68 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onGameOv
     }
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x34d399, 0.75);
+    const rimLight = new THREE.DirectionalLight(0x34d399, 0.85);
     rimLight.position.set(-14, 10, -14);
     scene.add(rimLight);
+
+    const stonePbr = createStoneMasonryTextures(maxAnisotropy, 6, 6, [44, 54, 68]);
+    const plinthStonePbr = createStoneMasonryTextures(maxAnisotropy, 3, 3, [28, 36, 48]);
+    const metalPbr = createMetalPBRTextures('#334155', maxAnisotropy, 2, 2);
+
+    // Temple Sanctuary Stone Courtyard Surrounding Arena
+    const courtyardFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(68, 68),
+      new THREE.MeshStandardMaterial({
+        map: stonePbr.map,
+        normalMap: stonePbr.normalMap,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughnessMap: stonePbr.roughnessMap,
+        roughness: 0.78,
+        metalness: 0.08,
+      })
+    );
+    courtyardFloor.rotation.x = -Math.PI * 0.5;
+    courtyardFloor.position.y = -1.66;
+    courtyardFloor.receiveShadow = true;
+    scene.add(courtyardFloor);
 
     // Beveled Dark Arena Pedestal + Sub-Plinth
     const plinth = new THREE.Mesh(
       createBeveledBox(21.8, 1.4, 21.8, 0.24, 2),
-      new THREE.MeshStandardMaterial({ color: 0x111722, roughness: 0.68, metalness: 0.28 })
+      new THREE.MeshStandardMaterial({
+        map: plinthStonePbr.map,
+        normalMap: plinthStonePbr.normalMap,
+        normalScale: new THREE.Vector2(0.6, 0.6),
+        roughnessMap: plinthStonePbr.roughnessMap,
+        roughness: 0.64,
+        metalness: 0.22,
+      })
     );
     plinth.position.set(0, -0.82, 0);
     plinth.receiveShadow = true;
     const subPlinth = new THREE.Mesh(
-      createBeveledBox(22.5, 0.45, 22.5, 0.14, 2),
-      new THREE.MeshStandardMaterial({ color: 0x1b2436, roughness: 0.5, metalness: 0.45 })
+      createBeveledBox(22.6, 0.48, 22.6, 0.14, 2),
+      new THREE.MeshStandardMaterial({
+        map: metalPbr.map,
+        normalMap: metalPbr.normalMap,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        roughnessMap: metalPbr.roughnessMap,
+        roughness: 0.46,
+        metalness: 0.5,
+      })
     );
     subPlinth.position.set(0, -1.42, 0);
     scene.add(plinth, subPlinth);
 
     // 400 Checkerboard Chamfered Instanced Tiles
     const tileGeo = createBeveledBox(0.92, 0.14, 0.92, 0.08, 1);
-    const tileMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.52, metalness: 0.18 });
+    const tileMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      normalMap: metalPbr.normalMap,
+      normalScale: new THREE.Vector2(0.28, 0.28),
+      roughness: 0.48,
+      metalness: 0.22,
+    });
     const tileMesh = new THREE.InstancedMesh(tileGeo, tileMat, MAX_SEGMENTS);
     tileMesh.receiveShadow = true;
     let tIdx = 0;
@@ -152,7 +194,7 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onGameOv
         _dummy.scale.setScalar(1);
         _dummy.updateMatrix();
         tileMesh.setMatrixAt(tIdx, _dummy.matrix);
-        _color.set((x + y) % 2 === 0 ? 0x131a27 : 0x182132);
+        _color.set((x + y) % 2 === 0 ? 0x151e2c : 0x1b2638);
         tileMesh.setColorAt(tIdx, _color);
         tIdx++;
       }
@@ -165,7 +207,7 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onGameOv
     const railMat = new THREE.MeshStandardMaterial({
       color: 0xf59e0b,
       emissive: 0xd97706,
-      emissiveIntensity: 0.55,
+      emissiveIntensity: 0.85,
       roughness: 0.22,
       metalness: 0.65,
     });
@@ -186,7 +228,13 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onGameOv
 
     const postBaseGeo = new THREE.CylinderGeometry(0.24, 0.28, 0.42, 12);
     const postOrbGeo = new THREE.SphereGeometry(0.28, 14, 12);
-    const stanchionMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.3, metalness: 0.8 });
+    const stanchionMat = new THREE.MeshStandardMaterial({
+      map: metalPbr.map,
+      normalMap: metalPbr.normalMap,
+      roughnessMap: metalPbr.roughnessMap,
+      roughness: 0.3,
+      metalness: 0.8,
+    });
     for (const sx of [-10.35, 10.35]) {
       for (const sz of [-10.35, 10.35]) {
         const pb = new THREE.Mesh(postBaseGeo, stanchionMat);
@@ -196,6 +244,35 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onGameOv
         scene.add(pb, po);
       }
     }
+
+    // 4 Corner Temple Stone Flame Braziers
+    const brazierColGeo = new THREE.CylinderGeometry(0.7, 0.95, 2.2, 8);
+    const brazierBowlGeo = new THREE.CylinderGeometry(1.1, 0.65, 0.55, 10);
+    const flameGeo = new THREE.ConeGeometry(0.55, 1.35, 8);
+    const flameMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xf97316,
+      emissiveIntensity: 1.6,
+      roughness: 0.2,
+    });
+    const braziers: THREE.Mesh[] = [];
+    for (const bx of [-12.6, 12.6]) {
+      for (const bz of [-12.6, 12.6]) {
+        const col = new THREE.Mesh(brazierColGeo, plinth.material);
+        col.position.set(bx, -0.56, bz);
+        const bowl = new THREE.Mesh(brazierBowlGeo, stanchionMat);
+        bowl.position.set(bx, 0.65, bz);
+        const flame = new THREE.Mesh(flameGeo, flameMat);
+        flame.position.set(bx, 1.4, bz);
+        braziers.push(flame);
+        scene.add(col, bowl, flame);
+      }
+    }
+    const brazierLightNW = new THREE.PointLight(0xf97316, 12, 22, 1.6);
+    brazierLightNW.position.set(-12.6, 2.0, -12.6);
+    const brazierLightSE = new THREE.PointLight(0xf97316, 12, 22, 1.6);
+    brazierLightSE.position.set(12.6, 2.0, 12.6);
+    scene.add(brazierLightNW, brazierLightSE);
 
     // Contact Shadow Texture
     const shadowTex = createContactShadowTexture();
@@ -473,12 +550,16 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onGameOv
       sparkMesh.instanceMatrix.needsUpdate = true;
       if (sparkMesh.instanceColor) sparkMesh.instanceColor.needsUpdate = true;
 
+      for (let i = 0; i < braziers.length; i++) {
+        braziers[i].scale.set(1, 0.85 + Math.sin(elapsed * 9.5 + i * 1.9) * 0.22, 1);
+      }
+
       // Trauma shake
       const shake = s.trauma > 0 ? s.trauma * s.trauma * 0.38 : 0;
       camera.position.set((Math.random() - 0.5) * shake, 25.0 + (Math.random() - 0.5) * shake, 15.0);
       camera.lookAt(0, -0.3, 0.5);
 
-      renderer.render(scene, camera);
+      studio.render(camera);
     });
 
     return () => {

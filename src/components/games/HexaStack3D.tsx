@@ -3,11 +3,12 @@ import * as THREE from 'three';
 import { soundEngine } from '../../utils/audio';
 import {
   addThreePointLighting,
-  createGridTileTexture,
+  createMetalPBRTextures,
   createParticlePool,
   createSkyGradientDome,
+  createTechPanelPBRTextures,
 } from '../../utils/threeMaterials';
-import { createBeveledBox } from '../../utils/threePrimitives';
+import { createBeveledBox, updateShaderTime } from '../../utils/threePrimitives';
 import { createRoundedBoxShape, createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 
@@ -61,38 +62,59 @@ export function HexaStack3D({ phase, runId, onGameOver }: HexaStack3DProps) {
 
     const studio = createStudioScene(mountEl, {
       backgroundColor: 0x0a0e17,
-      fogColor: 0x0d1422,
-      fogNear: 20,
-      fogFar: 55,
-      exposure: 1.15,
+      fogColor: 0x0d1526,
+      fogExp2: 0.015,
+      exposure: 1.18,
+      envTheme: 'neon',
+      bloom: { strength: 0.36, radius: 0.42, threshold: 0.85 },
     });
-    const { scene, renderer, isSoftwareGl, maxAnisotropy } = studio;
+    const { scene, isSoftwareGl, maxAnisotropy } = studio;
 
-    scene.add(createSkyGradientDome('#070b12', '#111a2b', '#1b263b'));
+    const skyDome = createSkyGradientDome('#060a14', '#101b33', '#1c2a46', {
+      starDensity: 0.45,
+      cloudDensity: 0,
+    });
+    scene.add(skyDome);
     addThreePointLighting(scene, {
       keyColor: 0xfff1d6,
-      keyIntensity: 2.4,
+      keyIntensity: 2.45,
       keyPos: [10, 18, 10],
       hemiSky: 0x93c5fd,
       hemiGround: 0x1e293b,
-      hemiIntensity: 0.75,
-      rimColor: 0xf59e0b,
-      rimIntensity: 0.85,
+      hemiIntensity: 0.78,
+      rimColor: 0x38bdf8,
+      rimIntensity: 0.92,
       shadowBounds: 12,
       castShadow: !isSoftwareGl,
     });
 
-    const floorTex = createGridTileTexture('#131b2c', '#263450', '#f59e0b', maxAnisotropy, 4, 4);
+    const techPbr = createTechPanelPBRTextures('#131b2c', '#38bdf8', maxAnisotropy, 4, 4);
+    const floorTechPbr = createTechPanelPBRTextures('#0f1624', '#0ea5e9', maxAnisotropy, 10, 10);
+    const metalPbr = createMetalPBRTextures('#2a364a', maxAnisotropy, 2, 2);
+
     const wellBase = new THREE.Mesh(
       createBeveledBox(GRID_W + 0.52, 0.36, GRID_D + 0.52, 0.08, 2),
-      new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.44, metalness: 0.38 })
+      new THREE.MeshStandardMaterial({
+        map: techPbr.map,
+        normalMap: techPbr.normalMap,
+        roughnessMap: techPbr.roughnessMap,
+        roughness: 0.42,
+        metalness: 0.44,
+      })
     );
     wellBase.position.set(0, -0.18, 0);
     wellBase.receiveShadow = true;
     scene.add(wellBase);
 
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a438, roughness: 0.26, metalness: 0.88 });
-    const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x162033, roughness: 0.42, metalness: 0.65 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a438, roughness: 0.24, metalness: 0.9 });
+    const darkMetalMat = new THREE.MeshStandardMaterial({
+      map: metalPbr.map,
+      normalMap: metalPbr.normalMap,
+      roughnessMap: metalPbr.roughnessMap,
+      color: 0x1e293b,
+      roughness: 0.42,
+      metalness: 0.68,
+    });
     const plinthTrim = new THREE.Mesh(
       createBeveledBox(GRID_W + 0.88, 0.18, GRID_D + 0.88, 0.06, 2),
       darkMetalMat
@@ -100,6 +122,56 @@ export function HexaStack3D({ phase, runId, onGameOver }: HexaStack3DProps) {
     plinthTrim.position.set(0, -0.38, 0);
     plinthTrim.receiveShadow = true;
     scene.add(plinthTrim);
+
+    // Reactor Chamber Floor Deck, Glowing Containment Rings & Diagnostic Pylons
+    const labDeck = new THREE.Mesh(
+      new THREE.CylinderGeometry(24, 25, 0.4, 48),
+      new THREE.MeshStandardMaterial({
+        map: floorTechPbr.map,
+        normalMap: floorTechPbr.normalMap,
+        roughnessMap: floorTechPbr.roughnessMap,
+        roughness: 0.56,
+        metalness: 0.42,
+      })
+    );
+    labDeck.position.y = -0.68;
+    labDeck.receiveShadow = true;
+    scene.add(labDeck);
+
+    const floorRingMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 1.2,
+    });
+    for (const rr of [4.2, 7.6, 12.2]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.06, 8, 48), floorRingMat);
+      ring.rotation.x = Math.PI * 0.5;
+      ring.position.y = -0.45;
+      scene.add(ring);
+    }
+
+    const pylonMat = new THREE.MeshStandardMaterial({
+      map: techPbr.map,
+      normalMap: techPbr.normalMap,
+      roughness: 0.45,
+      metalness: 0.6,
+    });
+    const beaconMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.35,
+    });
+    for (let pi = 0; pi < 6; pi++) {
+      const ang = (pi / 6) * Math.PI * 2 + 0.35;
+      const dist = 19.5;
+      const pxPos = Math.cos(ang) * dist;
+      const pzPos = Math.sin(ang) * dist;
+      const pylon = new THREE.Mesh(createBeveledBox(1.8, 7.5, 1.8, 0.16, 2), pylonMat);
+      pylon.position.set(pxPos, 3.2, pzPos);
+      const beacon = new THREE.Mesh(createBeveledBox(1.9, 0.36, 1.9, 0.06, 1), beaconMat);
+      beacon.position.set(pxPos, 6.4, pzPos);
+      scene.add(pylon, beacon);
+    }
 
     // Brass corner containment pillars with stepped collars & turned Lathe finials
     const postGeo = new THREE.CylinderGeometry(0.065, 0.075, GRID_H, 14);
@@ -150,7 +222,7 @@ export function HexaStack3D({ phase, runId, onGameOver }: HexaStack3DProps) {
 
     const particles = createParticlePool(scene, 90);
 
-    const camera = new THREE.PerspectiveCamera(46, 1, 0.2, 100);
+    const camera = new THREE.PerspectiveCamera(46, 1, 0.2, 480);
     let camOrbitYaw = Math.PI * 0.25;
     let camOrbitTarget = Math.PI * 0.25;
     const handleResize = () => studio.resize(mountEl.clientWidth, mountEl.clientHeight, camera);
@@ -437,11 +509,12 @@ export function HexaStack3D({ phase, runId, onGameOver }: HexaStack3DProps) {
     setHud({ score: 0, layers: 0, level: 1 });
 
     const stopLoop = studio.startLoop((dt, elapsed) => {
+      updateShaderTime(skyDome.material, elapsed);
       if (phaseRef.current === 'title') {
         const a = elapsed * 0.35;
         camera.position.set(Math.cos(a) * 14.8, 12.6, Math.sin(a) * 14.8);
         camera.lookAt(0, 4.8, 0);
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
@@ -450,7 +523,7 @@ export function HexaStack3D({ phase, runId, onGameOver }: HexaStack3DProps) {
       camera.lookAt(0, 4.8, 0);
 
       if (phaseRef.current !== 'playing' || ended) {
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
@@ -468,7 +541,7 @@ export function HexaStack3D({ phase, runId, onGameOver }: HexaStack3DProps) {
       }
 
       particles.update(dt, -10);
-      renderer.render(scene, camera);
+      studio.render(camera);
     });
 
     return () => {

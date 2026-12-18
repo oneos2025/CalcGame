@@ -12,7 +12,7 @@ import {
   ROWS,
 } from '../../games/four-line/engine';
 import { soundEngine } from '../../utils/audio';
-import { createWoodGrainTexture } from '../../utils/threeMaterials';
+import { createWoodPBRTextures } from '../../utils/threeMaterials';
 import { createBeveledBox } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
@@ -185,10 +185,11 @@ export function FourLineBoard({ phase, runId, onGameOver }: FourLineBoardProps) 
 
     const studio = createStudioScene(mount, {
       backgroundColor: 0x0d1016,
-      fogColor: 0x0d1016,
-      fogNear: 26,
-      fogFar: 60,
-      exposure: 1.15,
+      fogColor: 0x141720,
+      fogExp2: 0.015,
+      exposure: 1.16,
+      envTheme: 'warm-parlor',
+      bloom: { strength: 0.24, radius: 0.36, threshold: 0.9 },
     });
     const { scene, renderer, maxAnisotropy } = studio;
     renderer.domElement.setAttribute('data-testid', 'fourline-canvas');
@@ -197,7 +198,7 @@ export function FourLineBoard({ phase, runId, onGameOver }: FourLineBoardProps) 
     camera.position.set(0, 1.4, 15.6);
     camera.lookAt(0, -0.05, 0);
 
-    const hemi = new THREE.HemisphereLight(0xf1f5f9, 0x291c12, 0.95);
+    const hemi = new THREE.HemisphereLight(0xffedd5, 0x291c12, 0.95);
     scene.add(hemi);
 
     const keyLight = new THREE.DirectionalLight(0xfff7ed, 2.2);
@@ -213,31 +214,56 @@ export function FourLineBoard({ phase, runId, onGameOver }: FourLineBoardProps) 
     }
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xf59e0b, 0.7);
+    const rimLight = new THREE.DirectionalLight(0xf59e0b, 0.78);
     rimLight.position.set(-10, 4, -8);
     scene.add(rimLight);
 
-    const deskTex = createWoodGrainTexture('#1a1f2b', '#121620', maxAnisotropy, 4, 2);
+    const deskPbr = createWoodPBRTextures('#3a2518', '#22140c', maxAnisotropy, 5, 3);
     const desk = new THREE.Mesh(
-      new THREE.PlaneGeometry(36, 24),
-      new THREE.MeshStandardMaterial({ map: deskTex, roughness: 0.75, metalness: 0.1 })
+      new THREE.PlaneGeometry(38, 26),
+      new THREE.MeshStandardMaterial({
+        map: deskPbr.map,
+        normalMap: deskPbr.normalMap,
+        roughnessMap: deskPbr.roughnessMap,
+        roughness: 0.65,
+        metalness: 0.08,
+      })
     );
     desk.rotation.x = -Math.PI * 0.5;
     desk.position.y = -3.72;
     desk.receiveShadow = true;
     scene.add(desk);
 
+    // Warm study wainscot paneling behind the board so backdrop has depth
+    const backWall = new THREE.Mesh(
+      createBeveledBox(38, 14, 0.4, 0.04, 1),
+      new THREE.MeshStandardMaterial({ color: 0x161d28, roughness: 0.85 })
+    );
+    backWall.position.set(0, 3.2, -6.5);
+    const backWainscot = new THREE.Mesh(
+      createBeveledBox(38, 4.4, 0.48, 0.04, 1),
+      new THREE.MeshStandardMaterial({
+        map: deskPbr.map,
+        normalMap: deskPbr.normalMap,
+        roughness: 0.58,
+      })
+    );
+    backWainscot.position.set(0, -1.6, -6.3);
+    scene.add(backWall, backWainscot);
+
     // Sculpted Walnut Cabinet Frame, Chamfered Plinth & Turned Brass Corner Finials
-    const walnutTex = createWoodGrainTexture('#5b3a22', '#382010', maxAnisotropy, 2, 2);
+    const walnutPbr = createWoodPBRTextures('#684127', '#3f2311', maxAnisotropy, 2, 2);
     const walnutMat = new THREE.MeshPhysicalMaterial({
-      map: walnutTex,
+      map: walnutPbr.map,
+      normalMap: walnutPbr.normalMap,
+      roughnessMap: walnutPbr.roughnessMap,
       roughness: 0.36,
-      metalness: 0.1,
-      clearcoat: 0.45,
-      clearcoatRoughness: 0.25,
+      metalness: 0.08,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.22,
     });
     const slateMat = new THREE.MeshStandardMaterial({ color: 0x1e2430, roughness: 0.42, metalness: 0.32 });
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.24, metalness: 0.85 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.22, metalness: 0.88 });
 
     const boardPanel = new THREE.Mesh(createBeveledBox(7.92, 6.62, 0.44, 0.14, 2), slateMat);
     boardPanel.castShadow = true;
@@ -277,6 +303,14 @@ export function FourLineBoard({ phase, runId, onGameOver }: FourLineBoardProps) 
     }
 
     scene.add(leftPost, rightPost, basePlinth, baseSubPlinth, topBar);
+
+    // Desk parlor props: coaster trays with spare stacked discs left & right
+    const coasterGeo = new THREE.CylinderGeometry(0.62, 0.68, 0.08, 20);
+    for (const side of [-1, 1]) {
+      const coaster = new THREE.Mesh(coasterGeo, brassMat);
+      coaster.position.set(side * 5.65, -3.68, 0.65);
+      scene.add(coaster);
+    }
 
     const wellGeo = new THREE.CylinderGeometry(0.43, 0.43, 0.06, 24);
     wellGeo.rotateX(Math.PI * 0.5);
@@ -429,7 +463,7 @@ export function FourLineBoard({ phase, runId, onGameOver }: FourLineBoardProps) 
         active = true;
       }
 
-      renderer.render(scene, camera);
+      studio.render(camera);
       return active;
     });
 

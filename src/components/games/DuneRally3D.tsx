@@ -6,16 +6,20 @@ import { getGamepadInput } from '../../utils/gamepad';
 import {
   addThreePointLighting,
   createCanvasTexture,
+  createMetalPBRTextures,
   createParticlePool,
+  createRockPBRTextures,
   createSandstoneStrataTextures,
   createSkyGradientDome,
   createTerrainStripeTexture,
 } from '../../utils/threeMaterials';
 import {
-  addAtmosphericSkyElements,
   createAirfoilWingGeometry,
   createBeveledBox,
+  createMountainRing,
   createSculptedBoulderGeometry,
+  createThrusterPlume,
+  updateShaderTime,
 } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
@@ -49,53 +53,70 @@ interface RivalBuggy {
 }
 
 function createCheckeredBannerTexture(anisotropy: number): THREE.CanvasTexture {
-  return createCanvasTexture(
-    256,
-    (ctx, s) => {
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(0, 0, s, s);
-      const cell = s / 8;
-      for (let r = 0; r < 4; r++) {
-        for (let c = 0; c < 8; c++) {
-          ctx.fillStyle = (r + c) % 2 === 0 ? '#f8fafc' : '#1e293b';
-          ctx.fillRect(c * cell, r * cell, cell, cell);
-        }
-      }
-      ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(0, s * 0.5, s, s * 0.5);
-      ctx.fillStyle = '#0f172a';
-      ctx.font = 'bold 34px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('CANYON RALLY', s * 0.5, s * 0.75);
-    },
-    { anisotropy, srgb: true }
-  );
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, c.width, c.height);
+  const cols = 32;
+  const cellW = c.width / cols;
+  const cellH = 28;
+  for (let r = 0; r < 2; r++) {
+    for (let col = 0; col < cols; col++) {
+      ctx.fillStyle = (r + col) % 2 === 0 ? '#f8fafc' : '#1e293b';
+      ctx.fillRect(col * cellW, r * cellH, cellW, cellH);
+    }
+  }
+  ctx.fillStyle = '#f59e0b';
+  ctx.fillRect(0, 56, c.width, 72);
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '800 46px ui-sans-serif, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('CANYON RALLY', c.width * 0.5, 94);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
 }
 
-function buildBuggyModel(paintColor: number, trimColor: number): { group: THREE.Group; wheels: THREE.Group[] } {
+function buildBuggyModel(
+  paintColor: number,
+  trimColor: number,
+  cagePbr: ReturnType<typeof createMetalPBRTextures>
+): { group: THREE.Group; wheels: THREE.Group[]; exhaustPlumes: THREE.Group[] } {
   const group = new THREE.Group();
   const bodyMat = new THREE.MeshPhysicalMaterial({
     color: paintColor,
-    roughness: 0.28,
-    metalness: 0.35,
-    clearcoat: 0.75,
-    clearcoatRoughness: 0.16,
+    roughness: 0.24,
+    metalness: 0.42,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.12,
   });
-  const cageMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.82 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: trimColor, roughness: 0.32, metalness: 0.55 });
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x12161f, roughness: 0.88, metalness: 0.08 });
-  const rimMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.25, metalness: 0.85 });
+  const cageMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    map: cagePbr.map,
+    normalMap: cagePbr.normalMap,
+    normalScale: new THREE.Vector2(0.7, 0.7),
+    roughnessMap: cagePbr.roughnessMap,
+    roughness: 0.38,
+    metalness: 0.84,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({ color: trimColor, roughness: 0.28, metalness: 0.58 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x11151d, roughness: 0.88, metalness: 0.08 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.2, metalness: 0.9 });
   const ledMat = new THREE.MeshStandardMaterial({
-    color: 0xe0f2fe,
-    emissive: 0x38bdf8,
-    emissiveIntensity: 1.25,
-    roughness: 0.18,
+    color: 0xf8fafc,
+    emissive: 0x7dd3fc,
+    emissiveIntensity: 1.55,
+    roughness: 0.14,
   });
   const tailMat = new THREE.MeshStandardMaterial({
     color: 0xfef2f2,
     emissive: 0xef4444,
-    emissiveIntensity: 1.1,
+    emissiveIntensity: 1.35,
   });
 
   // Sculpted side-profile chassis tub & sloped desert nose cowl
@@ -138,6 +159,11 @@ function buildBuggyModel(paintColor: number, trimColor: number): { group: THREE.
   const bullbar = new THREE.Mesh(new THREE.TubeGeometry(bullbarCurve, 14, 0.048, 8, false), cageMat);
   group.add(bullbar);
 
+  // Hood air intake scoop + side racing vents
+  const scoop = new THREE.Mesh(createBeveledBox(0.56, 0.14, 0.48, 0.04, 2), cageMat);
+  scoop.position.set(0, 0.95, 0.66);
+  group.add(scoop);
+
   // Flared beveled fenders over wheel wells
   for (const sx of [-0.72, 0.72]) {
     for (const sz of [0.98, -1.0]) {
@@ -165,25 +191,41 @@ function buildBuggyModel(paintColor: number, trimColor: number): { group: THREE.
   roofCap.castShadow = true;
   group.add(roofCap);
 
-  // Driver helmet silhouette inside cage
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), trimMat);
-  helmet.position.set(0, 1.15, -0.18);
-  group.add(helmet);
+  // Driver & navigator helmets inside roll cage
+  const visorMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.12, metalness: 0.85 });
+  for (const sx of [-0.22, 0.22]) {
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), trimMat);
+    helmet.position.set(sx, 1.15, -0.18);
+    const visor = new THREE.Mesh(createBeveledBox(0.22, 0.09, 0.1, 0.02, 1), visorMat);
+    visor.position.set(sx, 1.15, -0.04);
+    group.add(helmet, visor);
+  }
 
-  // Roof LED lightbar pod + front bumper spotlights
+  // Roof LED lightbar pod + front bumper spotlights + twin rear exhausts with nitro plumes
   const lightHousing = new THREE.Mesh(createBeveledBox(0.98, 0.11, 0.15, 0.03, 2), cageMat);
   lightHousing.position.set(0, 1.5, 0.18);
   const lightLens = new THREE.Mesh(createBeveledBox(0.88, 0.07, 0.06, 0.02, 1), ledMat);
   lightLens.position.set(0, 1.5, 0.24);
   group.add(lightHousing, lightLens);
 
+  const exhaustPlumes: THREE.Group[] = [];
   for (const sx of [-0.28, 0.28]) {
     const headLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.08, 12), ledMat);
     headLamp.rotation.x = Math.PI * 0.5;
     headLamp.position.set(sx, 0.68, 1.66);
     const tailLamp = new THREE.Mesh(createBeveledBox(0.22, 0.08, 0.06, 0.02, 1), tailMat);
     tailLamp.position.set(sx * 1.4, 0.72, -1.52);
-    group.add(headLamp, tailLamp);
+
+    const exPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.34, 10), rimMat);
+    exPipe.rotation.x = Math.PI * 0.5;
+    exPipe.position.set(sx * 0.9, 0.5, -1.56);
+
+    const plume = createThrusterPlume(0x38bdf8, 0xe0f2fe, 0.12, 0.85);
+    plume.rotation.y = Math.PI;
+    plume.position.set(sx * 0.9, 0.5, -1.72);
+    plume.visible = false;
+    exhaustPlumes.push(plume);
+    group.add(headLamp, tailLamp, exPipe, plume);
   }
 
   // Sculpted cambered airfoil rear wing on twin pylons
@@ -228,7 +270,7 @@ function buildBuggyModel(paintColor: number, trimColor: number): { group: THREE.
   spareGroup.position.set(0, 0.96, -1.18);
   group.add(spareGroup);
 
-  // 4 Articulated off-road wheels with suspension arms
+  // 4 Articulated off-road wheels with suspension arms & coil springs
   const wheels: THREE.Group[] = [];
   const wheelPos: [number, number, number][] = [
     [-0.98, 0.46, 1.02],
@@ -240,7 +282,10 @@ function buildBuggyModel(paintColor: number, trimColor: number): { group: THREE.
     const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.55, 8), cageMat);
     arm.rotation.z = Math.PI * 0.5;
     arm.position.set(wx * 0.62, wy, wz);
-    group.add(arm);
+    const shock = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.44, 8), trimMat);
+    shock.position.set(wx * 0.72, wy + 0.24, wz);
+    shock.rotation.z = wx > 0 ? 0.34 : -0.34;
+    group.add(arm, shock);
 
     const wGroup = new THREE.Group();
     wGroup.position.set(wx, wy, wz);
@@ -252,7 +297,7 @@ function buildBuggyModel(paintColor: number, trimColor: number): { group: THREE.
     wheels.push(wGroup);
   }
 
-  return { group, wheels };
+  return { group, wheels, exhaustPlumes };
 }
 
 function buildTrackSamples(): { samples: TrackSample[]; totalLen: number } {
@@ -320,22 +365,19 @@ export function DuneRally3D({ phase, runId, touchControls, onGameOver }: DuneRal
     const studio = createStudioScene(mountEl, {
       backgroundColor: 0x3b1f14,
       fogColor: 0xd98c5f,
-      fogNear: 58,
-      fogFar: 235,
-      exposure: 1.15,
+      fogExp2: 0.0046,
+      exposure: 1.12,
+      envTheme: 'canyon',
+      bloom: { strength: 0.34, radius: 0.42, threshold: 0.88 },
     });
-    const { scene, renderer, isSoftwareGl, maxAnisotropy } = studio;
+    const { scene, isSoftwareGl, maxAnisotropy } = studio;
 
-    const skyDome = createSkyGradientDome('#23203d', '#c2653b', '#f2b880');
-    scene.add(skyDome);
-    addAtmosphericSkyElements(scene, {
-      sunPos: [-95, 68, -165],
-      sunColor: 'rgba(255, 224, 165, 0.92)',
-      cloudCount: 8,
-      cloudRadius: 195,
-      cloudY: 54,
-      cloudTint: '253, 224, 194',
+    const skyDome = createSkyGradientDome('#23203d', '#c2653b', '#f4bd86', {
+      sunDir: [-0.48, 0.34, -0.81],
+      sunColor: 0xffe4b2,
+      cloudDensity: 0.6,
     });
+    scene.add(skyDome);
 
     const rig = addThreePointLighting(scene, {
       keyColor: 0xffd5a0,
@@ -343,23 +385,35 @@ export function DuneRally3D({ phase, runId, touchControls, onGameOver }: DuneRal
       keyPos: [38, 48, 28],
       hemiSky: 0xfdc89c,
       hemiGround: 0x5c2f1b,
-      hemiIntensity: 0.72,
+      hemiIntensity: 0.75,
       rimColor: 0x60a5fa,
-      rimIntensity: 0.7,
+      rimIntensity: 0.72,
       shadowBounds: 52,
       castShadow: !isSoftwareGl,
     });
 
-    const { map: sandMap, bumpMap: sandBump } = createSandstoneStrataTextures(maxAnisotropy, 16, 16);
-    const trackTex = createTerrainStripeTexture('#5c3e2b', '#472e1e', maxAnisotropy, 6, 36);
+    const { map: sandMap, normalMap: sandNormal, roughnessMap: sandRough } = createSandstoneStrataTextures(
+      maxAnisotropy,
+      8,
+      8
+    );
+    const canyonRockPbr = createRockPBRTextures([162, 78, 44], [96, 40, 22], maxAnisotropy, 3, 3);
+    const trackTex = createTerrainStripeTexture('#69452f', '#4f3321', maxAnisotropy, 6, 38);
+    const cagePbr = createMetalPBRTextures('#334155', maxAnisotropy, 2, 2);
 
     const { samples, totalLen } = buildTrackSamples();
     const roadHalfWidth = 7.2;
 
-    // Displaced desert terrain mesh: stays flush under raceway, rises into sculpted dunes outside
-    const groundGeo = new THREE.PlaneGeometry(360, 360, 72, 72);
+    // Displaced vertex-colored desert terrain mesh: flush under raceway, rises into sculpted layered red dunes outside
+    const groundGeo = new THREE.PlaneGeometry(390, 390, 96, 96);
     groundGeo.rotateX(-Math.PI * 0.5);
     const gPos = groundGeo.attributes.position as THREE.BufferAttribute;
+    const gColors = new Float32Array(gPos.count * 3);
+    const sandLow = new THREE.Color(0xf0c99d);
+    const sandMid = new THREE.Color(0xd17e4d);
+    const sandHigh = new THREE.Color(0x9b4528);
+    const tmpCol = new THREE.Color();
+
     for (let i = 0; i < gPos.count; i++) {
       const gx = gPos.getX(i);
       const gz = gPos.getZ(i);
@@ -368,28 +422,56 @@ export function DuneRally3D({ phase, runId, touchControls, onGameOver }: DuneRal
         const d = Math.hypot(gx - samples[s].x, gz - samples[s].z);
         if (d < minDist) minDist = d;
       }
+      let gy = 0;
       if (minDist > roadHalfWidth + 4.5) {
         const t = Math.min(1, (minDist - (roadHalfWidth + 4.5)) / 24);
-        const swell = (Math.sin(gx * 0.055) * Math.cos(gz * 0.048) + 1.0) * 2.2;
-        const outerRim = minDist > 36 ? Math.min(11, (minDist - 36) * 0.14) : 0;
-        gPos.setY(i, t * (swell + outerRim));
+        const swell = (Math.sin(gx * 0.055) * Math.cos(gz * 0.048) + 1.0) * 2.4;
+        const outerRim = minDist > 36 ? Math.min(14, (minDist - 36) * 0.16) : 0;
+        gy = t * (swell + outerRim);
+        gPos.setY(i, gy);
       }
+      const hFrac = THREE.MathUtils.clamp(gy / 12, 0, 1);
+      if (hFrac < 0.45) {
+        tmpCol.copy(sandLow).lerp(sandMid, hFrac / 0.45);
+      } else {
+        tmpCol.copy(sandMid).lerp(sandHigh, (hFrac - 0.45) / 0.55);
+      }
+      gColors[i * 3] = tmpCol.r;
+      gColors[i * 3 + 1] = tmpCol.g;
+      gColors[i * 3 + 2] = tmpCol.b;
     }
+    groundGeo.setAttribute('color', new THREE.BufferAttribute(gColors, 3));
     groundGeo.computeVertexNormals();
     const ground = new THREE.Mesh(
       groundGeo,
       new THREE.MeshStandardMaterial({
+        vertexColors: true,
         map: sandMap,
-        bumpMap: sandBump,
-        bumpScale: 0.45,
+        normalMap: sandNormal,
+        normalScale: new THREE.Vector2(0.24, 0.24),
+        roughnessMap: sandRough,
         roughness: 0.9,
-        metalness: 0.04,
+        metalness: 0.03,
       })
     );
     ground.receiveShadow = true;
     scene.add(ground);
 
-    // Closed circuit dirt ribbon + side safety berms
+    // Outer Red Mesa Mountain Ring framing the canyon desert horizon
+    scene.add(
+      createMountainRing({
+        innerRadius: 130,
+        outerRadius: 265,
+        height: 48,
+        seed: 4.3,
+        baseColor: 0x5c2514,
+        midColor: 0xa14424,
+        peakColor: 0xdf8953,
+        snowLine: 0.85,
+      })
+    );
+
+    // Closed circuit compacted dirt track + raised sandy shoulder berms
     const segCount = samples.length;
     const positions = new Float32Array((segCount + 1) * 2 * 3);
     const uvs = new Float32Array((segCount + 1) * 2 * 2);
@@ -429,21 +511,45 @@ export function DuneRally3D({ phase, runId, touchControls, onGameOver }: DuneRal
       roadGeo,
       new THREE.MeshStandardMaterial({
         map: trackTex,
-        bumpMap: sandBump,
-        bumpScale: 0.16,
-        roughness: 0.84,
+        normalMap: sandNormal,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        roughness: 0.85,
         metalness: 0.05,
       })
     );
     roadMesh.receiveShadow = true;
     scene.add(roadMesh);
 
+    // Baja trackside safety markers / red-white rally stakes every 6 samples
+    const stakeCount = Math.floor(segCount / 6) * 2;
+    const stakeGeo = new THREE.CylinderGeometry(0.11, 0.14, 1.05, 8);
+    const stakeMat = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.25 });
+    const stakes = new THREE.InstancedMesh(stakeGeo, stakeMat, stakeCount);
+    const dummy = new THREE.Object3D();
+    const stakeCol = new THREE.Color();
+    let stakeIdx = 0;
+    for (let i = 0; i < segCount; i += 6) {
+      const s = samples[i];
+      for (const side of [-1, 1]) {
+        dummy.position.set(s.x + s.nx * (roadHalfWidth + 0.65) * side, 0.5, s.z + s.nz * (roadHalfWidth + 0.65) * side);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        stakes.setMatrixAt(stakeIdx, dummy.matrix);
+        stakes.setColorAt(stakeIdx, stakeCol.setHex((i / 6) % 2 === 0 ? 0xf59e0b : 0xf8fafc));
+        stakeIdx++;
+      }
+    }
+    stakes.instanceMatrix.needsUpdate = true;
+    if (stakes.instanceColor) stakes.instanceColor.needsUpdate = true;
+    scene.add(stakes);
+
     // Start/Finish tubular steel truss arch gantry at sample 0
     const s0 = samples[0];
     const gantry = new THREE.Group();
     gantry.position.set(s0.x, 0, s0.z);
     gantry.rotation.y = Math.atan2(s0.tx, s0.tz);
-    const gantrySteelMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.36, metalness: 0.65 });
+    const gantrySteelMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.34, metalness: 0.72 });
     const archCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(-roadHalfWidth - 0.8, 0, 0),
       new THREE.Vector3(-roadHalfWidth - 0.6, 5.2, 0),
@@ -454,23 +560,74 @@ export function DuneRally3D({ phase, runId, touchControls, onGameOver }: DuneRal
     const archMesh = new THREE.Mesh(new THREE.TubeGeometry(archCurve, 28, 0.32, 10, false), gantrySteelMat);
     archMesh.castShadow = !isSoftwareGl;
     const bannerTex = createCheckeredBannerTexture(maxAnisotropy);
-    const banner = new THREE.Mesh(
-      createBeveledBox(roadHalfWidth * 2 + 0.4, 1.35, 0.38, 0.08, 2),
-      new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.38 })
+    const bannerBack = new THREE.Mesh(
+      createBeveledBox(roadHalfWidth * 1.76, 1.08, 0.32, 0.06, 2),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.72 })
     );
-    banner.position.set(0, 5.65, 0);
-    gantry.add(archMesh, banner);
+    bannerBack.position.set(0, 5.12, 0);
+    const signMat = new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.36 });
+    const signGeo = new THREE.PlaneGeometry(roadHalfWidth * 1.70, 0.98);
+    const signFront = new THREE.Mesh(signGeo, signMat);
+    signFront.position.set(0, 5.12, 0.18);
+    const signRear = new THREE.Mesh(signGeo, signMat);
+    signRear.rotation.y = Math.PI;
+    signRear.position.set(0, 5.12, -0.18);
+    gantry.add(archMesh, bannerBack, signFront, signRear);
     scene.add(gantry);
+
+    // 2 Dramatic Natural Red-Sandstone Canyon Stone Arches spanning over the road
+    const rockGeo = createSculptedBoulderGeometry(5.6, 3, 13, {
+      flattenBottom: true,
+      squashY: 1.9,
+      crag: 0.34,
+      baseColor: 0xb4532a,
+      topColor: 0xd9824c,
+      creviceColor: 0x451a03,
+    });
+    const rockMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      map: canyonRockPbr.map,
+      normalMap: canyonRockPbr.normalMap,
+      normalScale: new THREE.Vector2(0.5, 0.5),
+      roughnessMap: canyonRockPbr.roughnessMap,
+      roughness: 0.88,
+      metalness: 0.04,
+    });
+
+    for (const archSampleIdx of [72, 168]) {
+      const sa = samples[archSampleIdx];
+      const stoneArch = new THREE.Group();
+      stoneArch.position.set(sa.x, 0, sa.z);
+      stoneArch.rotation.y = Math.atan2(sa.tx, sa.tz);
+      const spanCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-roadHalfWidth - 5.5, 0, 0),
+        new THREE.Vector3(-roadHalfWidth - 3.2, 7.8, 0),
+        new THREE.Vector3(0, 10.6, 0),
+        new THREE.Vector3(roadHalfWidth + 3.2, 7.8, 0),
+        new THREE.Vector3(roadHalfWidth + 5.5, 0, 0),
+      ]);
+      const spanBridge = new THREE.Mesh(new THREE.TubeGeometry(spanCurve, 26, 2.35, 10, false), rockMat);
+      spanBridge.castShadow = !isSoftwareGl;
+      stoneArch.add(spanBridge);
+      for (const side of [-1, 1]) {
+        const pier = new THREE.Mesh(rockGeo, rockMat);
+        pier.position.set(side * (roadHalfWidth + 6.5), 4.0, 0);
+        pier.scale.set(1.1, 1.25, 1.2);
+        pier.castShadow = !isSoftwareGl;
+        stoneArch.add(pier);
+      }
+      scene.add(stoneArch);
+    }
 
     // Beveled holographic Nitro boost pads
     const boostPadIndices = [38, 95, 148, 202];
     const boostPadCoords = boostPadIndices.map((idx) => samples[idx]);
     const padFrameMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.7 });
     const padMat = new THREE.MeshStandardMaterial({
-      color: 0x0ea5e9,
-      emissive: 0x38bdf8,
-      emissiveIntensity: 1.05,
-      roughness: 0.18,
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.5,
+      roughness: 0.16,
     });
     const padFrameGeo = createBeveledBox(3.8, 0.09, 5.6, 0.04, 2);
     const padCoreGeo = createBeveledBox(3.1, 0.07, 4.9, 0.03, 2);
@@ -485,34 +642,20 @@ export function DuneRally3D({ phase, runId, touchControls, onGameOver }: DuneRal
       scene.add(padGrp);
     }
 
-    // Sculpted sandstone canyon buttes + flat cap strata (replacing 7-sided cylinders)
-    const rockCount = 46;
-    const rockGeo = createSculptedBoulderGeometry(5.6, 2, 13, {
-      flattenBottom: true,
-      squashY: 1.9,
-      crag: 0.32,
-    });
-    const rockMat = new THREE.MeshStandardMaterial({
-      map: sandMap,
-      bumpMap: sandBump,
-      bumpScale: 0.5,
-      color: 0xb4532a,
-      roughness: 0.88,
-      metalness: 0.04,
-    });
+    // Sculpted sandstone canyon buttes
+    const rockCount = 52;
     const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
     rocks.castShadow = !isSoftwareGl;
     rocks.receiveShadow = true;
-    const dummy = new THREE.Object3D();
     for (let i = 0; i < rockCount; i++) {
       const a = (i / rockCount) * Math.PI * 2 + 0.12;
-      const dist = i % 3 === 0 ? 18 : 108 + ((i * 13) % 45);
+      const dist = i % 3 === 0 ? 18 : 106 + ((i * 13) % 45);
       const sx = Math.cos(a) * dist;
       const sz = Math.sin(a) * dist;
-      const sc = 0.72 + (i % 5) * 0.34;
+      const sc = 0.75 + (i % 5) * 0.36;
       dummy.position.set(sx, 2.2 * sc, sz);
       dummy.rotation.set(0, i * 0.9, 0);
-      dummy.scale.set(sc, sc * (0.75 + (i % 3) * 0.35), sc);
+      dummy.scale.set(sc, sc * (0.78 + (i % 3) * 0.35), sc);
       dummy.updateMatrix();
       rocks.setMatrixAt(i, dummy.matrix);
     }
@@ -557,12 +700,12 @@ export function DuneRally3D({ phase, runId, touchControls, onGameOver }: DuneRal
     scene.add(cacti, cactusArmsL, cactusArmsR);
 
     // Player & 3 Rival buggies
-    const playerBuggy = buildBuggyModel(0xf59e0b, 0x38bdf8);
+    const playerBuggy = buildBuggyModel(0xf59e0b, 0x38bdf8, cagePbr);
     scene.add(playerBuggy.group);
 
     const rivalColors = [0xef4444, 0x10b981, 0x8b5cf6];
     const rivals: RivalBuggy[] = rivalColors.map((col, idx) => {
-      const rb = buildBuggyModel(col, 0xf8fafc);
+      const rb = buildBuggyModel(col, 0xf8fafc, cagePbr);
       scene.add(rb.group);
       return {
         mesh: rb.group,
@@ -578,7 +721,7 @@ export function DuneRally3D({ phase, runId, touchControls, onGameOver }: DuneRal
 
     const particles = createParticlePool(scene, 140);
 
-    const camera = new THREE.PerspectiveCamera(62, 1, 0.4, 340);
+    const camera = new THREE.PerspectiveCamera(62, 1, 0.4, 540);
     const handleResize = () => studio.resize(mountEl.clientWidth, mountEl.clientHeight, camera);
     handleResize();
     const ro = new ResizeObserver(handleResize);
@@ -683,6 +826,8 @@ export function DuneRally3D({ phase, runId, touchControls, onGameOver }: DuneRal
     const camTarget = new THREE.Vector3();
 
     const stopLoop = studio.startLoop((dt, elapsed) => {
+      updateShaderTime(skyDome.material, elapsed);
+
       if (phaseRef.current === 'title') {
         const a = elapsed * 0.28;
         const ts = sampleAtDist(elapsed * 22);
@@ -692,12 +837,12 @@ export function DuneRally3D({ phase, runId, touchControls, onGameOver }: DuneRal
         camera.position.set(ts.x - ts.tx * 9 + Math.cos(a) * 2.5, 4.2, ts.z - ts.tz * 9 + Math.sin(a) * 2.5);
         camera.lookAt(ts.x, 0.9, ts.z);
         skyDome.position.copy(camera.position);
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
       if (phaseRef.current !== 'playing') {
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
@@ -723,6 +868,13 @@ export function DuneRally3D({ phase, runId, touchControls, onGameOver }: DuneRal
         nitro = Math.max(0, nitro - dt * 34);
       } else {
         nitro = Math.min(100, nitro + dt * 6);
+      }
+
+      for (const plume of playerBuggy.exhaustPlumes) {
+        plume.visible = usingNitro;
+        if (usingNitro) {
+          plume.scale.set(1, 1, 0.9 + Math.sin(elapsed * 42) * 0.25);
+        }
       }
 
       const sIdx = nearestSampleIdx(px, pz);
@@ -849,7 +1001,7 @@ export function DuneRally3D({ phase, runId, touchControls, onGameOver }: DuneRal
         finishRace(pos);
       }
 
-      renderer.render(scene, camera);
+      studio.render(camera);
     });
 
     return () => {

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { PieceColor, PieceType } from '../../games/grand-chess/engine';
+import { createNormalMapFromHeight, PBRTextureSet } from '../../utils/threeMaterials';
 
-export function createWoodTileTexture(isLight: boolean, maxAniso: number): THREE.CanvasTexture {
+export function createWoodTilePBR(isLight: boolean, maxAniso: number): PBRTextureSet {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 256;
@@ -13,10 +14,12 @@ export function createWoodTileTexture(isLight: boolean, maxAniso: number): THREE
 
   const img = ctx.createImageData(256, 256);
   const d = img.data;
+  const heights = new Float32Array(256 * 256);
   const phase = isLight ? 1.3 : 4.7;
   for (let y = 0; y < 256; y++) {
     for (let x = 0; x < 256; x++) {
-      const idx = (y * 256 + x) * 4;
+      const i = y * 256 + x;
+      const idx = i * 4;
       const grain =
         Math.sin(y * 0.14 + Math.sin(x * 0.03 + phase) * 2.4) * 0.65 +
         Math.sin(y * 0.42 + x * 0.02) * 0.35;
@@ -26,6 +29,7 @@ export function createWoodTileTexture(isLight: boolean, maxAniso: number): THREE
       d[idx + 1] = Math.max(0, Math.min(255, Math.round(baseG + delta * 0.85)));
       d[idx + 2] = Math.max(0, Math.min(255, Math.round(baseB + delta * 0.7)));
       d[idx + 3] = 255;
+      heights[i] = 0.5 + grain * 0.25;
     }
   }
   ctx.putImageData(img, 0, 0);
@@ -35,7 +39,12 @@ export function createWoodTileTexture(isLight: boolean, maxAniso: number): THREE
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = maxAniso;
-  return tex;
+  const normalMap = createNormalMapFromHeight(heights, 256, 1.4, maxAniso, 1, 1);
+  return { map: tex, normalMap, roughnessMap: normalMap };
+}
+
+export function createWoodTileTexture(isLight: boolean, maxAniso: number): THREE.CanvasTexture {
+  return createWoodTilePBR(isLight, maxAniso).map as THREE.CanvasTexture;
 }
 
 export function createCoordinateStripTexture(

@@ -8,11 +8,12 @@ import {
   createParticlePool,
   createSkyGradientDome,
   createStoneMasonryTextures,
-  createTurfTexture,
+  createTurfPBRTextures,
 } from '../../utils/threeMaterials';
 import {
   createAnimatedWaterMaterial,
   createBeveledBox,
+  createMountainRing,
   updateShaderTime,
 } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
@@ -242,33 +243,54 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
 
     const studio = createStudioScene(mountEl, {
       backgroundColor: 0x0d1828,
-      fogColor: 0x162538,
-      fogNear: 52,
-      fogFar: 145,
-      exposure: 1.12,
+      fogColor: 0x1a2c44,
+      fogExp2: 0.0052,
+      exposure: 1.14,
+      envTheme: 'coastal',
+      bloom: { strength: 0.36, radius: 0.42, threshold: 0.86 },
     });
     const { scene, renderer, isSoftwareGl, maxAnisotropy } = studio;
 
-    scene.add(createSkyGradientDome('#0c192c', '#1e3a5f', '#3b5c7a'));
+    const skyDome = createSkyGradientDome('#0c192c', '#1e3a5f', '#4a6b8a');
+    scene.add(skyDome);
     addThreePointLighting(scene, {
       keyColor: 0xffeacc,
-      keyIntensity: 2.4,
+      keyIntensity: 2.45,
       keyPos: [26, 40, 20],
       hemiSky: 0x93c5fd,
       hemiGround: 0x1e293b,
-      hemiIntensity: 0.72,
+      hemiIntensity: 0.78,
       rimColor: 0x38bdf8,
-      rimIntensity: 0.8,
+      rimIntensity: 0.85,
       shadowBounds: 38,
       castShadow: !isSoftwareGl,
     });
 
-    const turfTex = createTurfTexture(maxAnisotropy, 10, 10);
+    const turfPbr = createTurfPBRTextures(maxAnisotropy, 10, 10);
     const roadTex = createGridTileTexture('#3f3b36', '#2a2622', '#78716c', maxAnisotropy, 6, 6);
-    const { map: stoneMap, bumpMap: stoneBump } = createStoneMasonryTextures(maxAnisotropy, 6, 2, [82, 92, 108]);
+    const {
+      map: stoneMap,
+      bumpMap: stoneBump,
+      normalMap: stoneNormal,
+      roughnessMap: stoneRough,
+    } = createStoneMasonryTextures(maxAnisotropy, 6, 2, [88, 98, 114]);
+
+    // Highland fortress mountain range beyond the moat
+    scene.add(
+      createMountainRing({
+        innerRadius: 62,
+        outerRadius: 145,
+        height: 36,
+        seed: 5.2,
+        baseColor: 0x263445,
+        midColor: 0x45586e,
+        peakColor: 0xdbeafe,
+        snowLine: 0.7,
+      })
+    );
 
     // Animated moat ocean beneath the fortress plateau
-    const moatGeo = new THREE.PlaneGeometry(140, 140, 48, 48);
+    const moatGeo = new THREE.PlaneGeometry(148, 148, 52, 52);
     moatGeo.rotateX(-Math.PI * 0.5);
     const moatMat = createAnimatedWaterMaterial({
       color: 0x0a4a70,
@@ -280,23 +302,61 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
     moat.position.y = -2.0;
     scene.add(moat);
 
-    // Beveled fortress island cliff + turf meadow
-    const cliffBase = new THREE.Mesh(
-      createBeveledBox(39.4, 2.2, 39.4, 0.35, 2),
-      new THREE.MeshStandardMaterial({ map: stoneMap, bumpMap: stoneBump, bumpScale: 0.35, roughness: 0.88 })
-    );
+    // Beveled fortress island cliff + turf meadow with PBR normal/roughness
+    const cliffMat = new THREE.MeshStandardMaterial({
+      map: stoneMap,
+      bumpMap: stoneBump,
+      bumpScale: 0.35,
+      normalMap: stoneNormal,
+      roughnessMap: stoneRough,
+      roughness: 0.88,
+    });
+    const cliffBase = new THREE.Mesh(createBeveledBox(39.4, 2.2, 39.4, 0.35, 2), cliffMat);
     cliffBase.position.y = -1.25;
     cliffBase.receiveShadow = true;
     const plateau = new THREE.Mesh(
       createBeveledBox(38, 0.3, 38, 0.12, 2),
-      new THREE.MeshStandardMaterial({ map: turfTex, roughness: 0.88 })
+      new THREE.MeshStandardMaterial({
+        map: turfPbr.map,
+        normalMap: turfPbr.normalMap,
+        roughnessMap: turfPbr.roughnessMap,
+        roughness: 0.86,
+      })
     );
     plateau.position.y = -0.14;
     plateau.receiveShadow = true;
     scene.add(cliffBase, plateau);
 
+    // Stone battlement merlons along fortress rim edges
+    const merlonGeo = createBeveledBox(0.95, 0.68, 0.52, 0.06, 1);
+    const merlons = new THREE.InstancedMesh(merlonGeo, cliffMat, 40);
+    const mDummy = new THREE.Object3D();
+    let mIdx = 0;
+    for (let k = -16; k <= 16; k += 4) {
+      for (const [mx, mz, ry] of [
+        [k, -19.2, 0],
+        [k, 19.2, 0],
+        [-19.2, k, Math.PI * 0.5],
+        [19.2, k, Math.PI * 0.5],
+      ] as [number, number, number][]) {
+        if (mIdx < 40) {
+          mDummy.position.set(mx, 0.3, mz);
+          mDummy.rotation.set(0, ry, 0);
+          mDummy.updateMatrix();
+          merlons.setMatrixAt(mIdx++, mDummy.matrix);
+        }
+      }
+    }
+    merlons.instanceMatrix.needsUpdate = true;
+    scene.add(merlons);
+
     // Cobblestone road segments with beveled granite curb borders
-    const roadMat = new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.82, metalness: 0.08 });
+    const roadMat = new THREE.MeshStandardMaterial({
+      map: roadTex,
+      normalMap: stoneNormal,
+      roughness: 0.82,
+      metalness: 0.08,
+    });
     for (let i = 0; i < WAYPOINTS.length - 1; i++) {
       const [ax, az] = WAYPOINTS[i];
       const [bx, bz] = WAYPOINTS[i + 1];
@@ -312,19 +372,26 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
       scene.add(seg);
     }
 
-    // Fluted Citadel Gate Portal
+    // Fluted Citadel Gate Portal with Masonry Gatehouse Pillars
     const portalArch = new THREE.Mesh(
-      new THREE.TorusGeometry(2.1, 0.36, 12, 28, Math.PI),
+      new THREE.TorusGeometry(2.1, 0.34, 12, 28, Math.PI),
       new THREE.MeshStandardMaterial({
         color: 0xf43f5e,
         emissive: 0xe11d48,
-        emissiveIntensity: 0.85,
-        roughness: 0.25,
+        emissiveIntensity: 1.25,
+        roughness: 0.22,
       })
     );
-    portalArch.position.set(WAYPOINTS[0][0], 0.2, WAYPOINTS[0][1]);
+    portalArch.position.set(WAYPOINTS[0][0], 0.3, WAYPOINTS[0][1]);
     portalArch.rotation.y = Math.PI / 2;
     scene.add(portalArch);
+    const gatePillarGeo = createBeveledBox(0.72, 2.4, 0.72, 0.08, 2);
+    for (const pzOff of [-2.1, 2.1]) {
+      const gp = new THREE.Mesh(gatePillarGeo, cliffMat);
+      gp.position.set(WAYPOINTS[0][0], 1.2, WAYPOINTS[0][1] + pzOff);
+      gp.castShadow = !isSoftwareGl;
+      scene.add(gp);
+    }
 
     // Architectural Citadel Keep with corner turrets, conical slate roofs & floating crystal
     const keepGroup = new THREE.Group();
@@ -475,7 +542,7 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
 
     const particles = createParticlePool(scene, 120);
 
-    const camera = new THREE.PerspectiveCamera(48, 1, 0.5, 220);
+    const camera = new THREE.PerspectiveCamera(48, 1, 0.5, 480);
     camera.position.set(0, 29, 28);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -646,12 +713,13 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
     };
 
     const stopLoop = studio.startLoop((dt, elapsed) => {
+      updateShaderTime(skyDome.material, elapsed);
       updateShaderTime(moatMat, elapsed);
       keepCrystal.rotation.y = elapsed * 1.4;
       controls.update();
 
       if (phaseRef.current !== 'playing') {
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
@@ -821,7 +889,7 @@ export function CitadelSiege3D({ phase, runId, onGameOver }: CitadelSiege3DProps
         }));
       }
 
-      renderer.render(scene, camera);
+      studio.render(camera);
     });
 
     return () => {

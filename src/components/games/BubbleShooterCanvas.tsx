@@ -25,7 +25,8 @@ import {
   WALL_RIGHT,
 } from '../../games/bubble-shooter/engine';
 import { soundEngine } from '../../utils/audio';
-import { createBeveledBox } from '../../utils/threePrimitives';
+import { createMetalPBRTextures, createSkyGradientDome } from '../../utils/threeMaterials';
+import { createBeveledBox, updateShaderTime } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 
@@ -131,18 +132,29 @@ export function BubbleShooterCanvas({ phase, runId, onGameOver }: BubbleShooterC
     if (!mount) return;
 
     const studio = createStudioScene(mount, {
-      backgroundColor: 0x090d14,
-      fogColor: 0x090d14,
-      fogNear: 38,
-      fogFar: 90,
+      backgroundColor: 0x050814,
+      fogExp2: 0.008,
       exposure: 1.18,
+      envTheme: 'neon',
+      bloom: { strength: 0.4, radius: 0.4, threshold: 0.84 },
     });
-    const { scene, renderer } = studio;
+    const { scene, renderer, maxAnisotropy } = studio;
     renderer.domElement.setAttribute('data-testid', 'prism-pop-canvas');
 
-    const camera = new THREE.PerspectiveCamera(42, BOARD_WIDTH / BOARD_HEIGHT, 0.5, 100);
+    const camera = new THREE.PerspectiveCamera(42, BOARD_WIDTH / BOARD_HEIGHT, 0.5, 240);
     camera.position.set(0, -1.6, 29.8);
     camera.lookAt(0, 0.2, 0);
+
+    // Deep-Space Observatory Star & Nebula Sky Dome
+    const skyDome = createSkyGradientDome('#040712', '#0e1630', '#1d1b4b', {
+      starDensity: 0.95,
+      cloudDensity: 0,
+      nebulaColor: 0x38bdf8,
+      sunDir: [0.35, 0.65, -0.65],
+      sunColor: 0xfde68a,
+      radius: 140,
+    });
+    scene.add(skyDome);
 
     // Studio Lighting
     const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.95);
@@ -152,22 +164,54 @@ export function BubbleShooterCanvas({ phase, runId, onGameOver }: BubbleShooterC
     keyLight.position.set(10, 14, 18);
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.85);
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.95);
     rimLight.position.set(-14, -6, 10);
     scene.add(rimLight);
+
+    const chamberPbr = createMetalPBRTextures('#131b2b', maxAnisotropy, 3, 4);
+    const slatePbr = createMetalPBRTextures('#273347', maxAnisotropy, 2, 4);
+    const brassPbr = createMetalPBRTextures('#d97706', maxAnisotropy, 2, 2);
 
     // Observatory Chamber Backplate & Chamfered Brass/Slate Frame
     const chamberW = (WALL_RIGHT - WALL_LEFT) * S;
     const chamberH = (BOARD_HEIGHT - TOP_MARGIN) * S;
     const backplate = new THREE.Mesh(
       createBeveledBox(chamberW + 0.24, chamberH + 0.44, 0.5, 0.08, 2),
-      new THREE.MeshStandardMaterial({ color: 0x111723, roughness: 0.74, metalness: 0.22 })
+      new THREE.MeshStandardMaterial({
+        map: chamberPbr.map,
+        normalMap: chamberPbr.normalMap,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughnessMap: chamberPbr.roughnessMap,
+        roughness: 0.68,
+        metalness: 0.35,
+      })
     );
     backplate.position.set(0, toWorldY((TOP_MARGIN + BOARD_HEIGHT) * 0.5), -0.95);
     scene.add(backplate);
 
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.25, metalness: 0.82 });
-    const slateMat = new THREE.MeshStandardMaterial({ color: 0x263042, roughness: 0.44, metalness: 0.48 });
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      normalMap: brassPbr.normalMap,
+      normalScale: new THREE.Vector2(0.4, 0.4),
+      roughnessMap: brassPbr.roughnessMap,
+      roughness: 0.24,
+      metalness: 0.86,
+    });
+    const slateMat = new THREE.MeshStandardMaterial({
+      map: slatePbr.map,
+      normalMap: slatePbr.normalMap,
+      normalScale: new THREE.Vector2(0.5, 0.5),
+      roughnessMap: slatePbr.roughnessMap,
+      roughness: 0.42,
+      metalness: 0.55,
+    });
+
+    // Brass Astrolabe Dial Rings inlaid on Observatory Backplate
+    const astrolabeOuter = new THREE.Mesh(new THREE.TorusGeometry(4.6, 0.06, 10, 48), brassMat);
+    astrolabeOuter.position.set(0, 1.2, -0.66);
+    const astrolabeInner = new THREE.Mesh(new THREE.TorusGeometry(2.8, 0.045, 10, 40), brassMat);
+    astrolabeInner.position.set(0, 1.2, -0.66);
+    scene.add(astrolabeOuter, astrolabeInner);
 
     const leftWall = new THREE.Mesh(createBeveledBox(0.68, BOARD_HEIGHT * S, 1.5, 0.1, 2), slateMat);
     leftWall.position.set(toWorldX(WALL_LEFT) - 0.34, 0, -0.2);
@@ -195,10 +239,17 @@ export function BubbleShooterCanvas({ phase, runId, onGameOver }: BubbleShooterC
     topTrim.position.set(0, toWorldY(TOP_MARGIN), -0.18);
     scene.add(leftTrim, rightTrim, topTrim);
 
-    // Crimson Danger Horizon Conduit
+    // Crimson Danger Horizon Conduit (emissive for HDR bloom)
     const dangerBar = new THREE.Mesh(
       new THREE.CylinderGeometry(0.045, 0.045, chamberW - 0.3, 10),
-      new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.65 })
+      new THREE.MeshStandardMaterial({
+        color: 0xf43f5e,
+        emissive: 0xf43f5e,
+        emissiveIntensity: 1.4,
+        roughness: 0.25,
+        transparent: true,
+        opacity: 0.85,
+      })
     );
     dangerBar.rotation.z = Math.PI * 0.5;
     dangerBar.position.set(0, toWorldY(DANGER_Y), -0.55);
@@ -602,7 +653,8 @@ export function BubbleShooterCanvas({ phase, runId, onGameOver }: BubbleShooterC
       camera.position.set((Math.random() - 0.5) * shake, -1.6 + (Math.random() - 0.5) * shake, 29.8);
       camera.lookAt(0, 0.2, 0);
 
-      renderer.render(scene, camera);
+      updateShaderTime(skyDome.material, elapsed);
+      studio.render(camera);
     });
 
     return () => {

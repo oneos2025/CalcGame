@@ -4,11 +4,12 @@ import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
 import {
   addThreePointLighting,
+  createMetalPBRTextures,
   createParticlePool,
   createSkyGradientDome,
-  createWoodGrainTexture,
+  createWoodPBRTextures,
 } from '../../utils/threeMaterials';
-import { createBeveledBox } from '../../utils/threePrimitives';
+import { createBeveledBox, updateShaderTime } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 
@@ -108,33 +109,100 @@ export function ChronoMarble3D({ phase, runId, touchControls, onGameOver }: Chro
 
     const studio = createStudioScene(mountEl, {
       backgroundColor: 0x0b0d14,
-      fogColor: 0x0d1019,
-      fogNear: 25,
-      fogFar: 65,
-      exposure: 1.15,
+      fogColor: 0x12151e,
+      fogExp2: 0.012,
+      exposure: 1.18,
+      envTheme: 'warm-parlor',
+      bloom: { strength: 0.3, radius: 0.38, threshold: 0.88 },
     });
-    const { scene, renderer, isSoftwareGl, maxAnisotropy } = studio;
+    const { scene, isSoftwareGl, maxAnisotropy } = studio;
 
-    scene.add(createSkyGradientDome('#080a10', '#121826', '#1e2433'));
+    const skyDome = createSkyGradientDome('#080a10', '#141925', '#221c18', {
+      starDensity: 0,
+      cloudDensity: 0,
+    });
+    scene.add(skyDome);
     addThreePointLighting(scene, {
       keyColor: 0xfff0d2,
-      keyIntensity: 2.5,
+      keyIntensity: 2.55,
       keyPos: [10, 22, 12],
-      hemiSky: 0xdbeafe,
+      hemiSky: 0xffe4b8,
       hemiGround: 0x451a03,
-      hemiIntensity: 0.72,
+      hemiIntensity: 0.78,
       rimColor: 0xf59e0b,
-      rimIntensity: 0.75,
+      rimIntensity: 0.82,
       shadowBounds: 16,
       castShadow: !isSoftwareGl,
     });
 
-    const woodTex = createWoodGrainTexture('#6e3f1d', '#46260f', maxAnisotropy, 3, 3);
+    const woodPbr = createWoodPBRTextures('#764420', '#48260e', maxAnisotropy, 3, 3);
+    const benchWoodPbr = createWoodPBRTextures('#3b2214', '#1f1008', maxAnisotropy, 6, 6);
+    const brassPbr = createMetalPBRTextures('#d4a438', maxAnisotropy, 2, 2);
     const boardHalf = 8.0;
     const ballR = 0.42;
 
+    // Clockmaker's Oak Workbench, Pedestal Mounts & Rotating Horology Gears
+    const workbench = new THREE.Mesh(
+      new THREE.PlaneGeometry(54, 54),
+      new THREE.MeshStandardMaterial({
+        map: benchWoodPbr.map,
+        normalMap: benchWoodPbr.normalMap,
+        roughnessMap: benchWoodPbr.roughnessMap,
+        roughness: 0.62,
+        metalness: 0.06,
+      })
+    );
+    workbench.rotation.x = -Math.PI * 0.5;
+    workbench.position.y = -3.8;
+    workbench.receiveShadow = true;
+    scene.add(workbench);
+
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: 0xd4a438,
+      normalMap: brassPbr.normalMap,
+      roughnessMap: brassPbr.roughnessMap,
+      roughness: 0.24,
+      metalness: 0.9,
+    });
+
+    // Gimbal Support Pillars resting down on oak workbench
+    const pillarGeo = new THREE.CylinderGeometry(0.32, 0.54, 3.6, 16);
+    for (const ang of [0.3, Math.PI * 0.5 + 0.3, Math.PI + 0.3, Math.PI * 1.5 + 0.3]) {
+      const p = new THREE.Mesh(pillarGeo, brassMat);
+      p.position.set(Math.cos(ang) * 12.2, -2.05, Math.sin(ang) * 12.2);
+      scene.add(p);
+    }
+
+    // Two intermeshing horology gear wheels below the gimbal
+    const createGearGroup = (radius: number, teeth: number) => {
+      const gg = new THREE.Group();
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.22, 8, 32), brassMat);
+      rim.rotation.x = Math.PI * 0.5;
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 0.3, 16), brassMat);
+      gg.add(rim, hub);
+      const toothGeo = createBeveledBox(0.38, 0.28, 0.55, 0.04, 1);
+      for (let ti = 0; ti < teeth; ti++) {
+        const a = (ti / teeth) * Math.PI * 2;
+        const tMesh = new THREE.Mesh(toothGeo, brassMat);
+        tMesh.position.set(Math.cos(a) * (radius + 0.26), 0, Math.sin(a) * (radius + 0.26));
+        tMesh.rotation.y = -a + Math.PI * 0.5;
+        gg.add(tMesh);
+      }
+      for (let si = 0; si < 4; si++) {
+        const a = (si / 4) * Math.PI * 2;
+        const spoke = new THREE.Mesh(createBeveledBox(0.24, 0.16, radius * 1.9, 0.03, 1), brassMat);
+        spoke.rotation.y = a;
+        gg.add(spoke);
+      }
+      return gg;
+    };
+    const gearA = createGearGroup(4.6, 18);
+    gearA.position.set(-4.2, -3.5, -2.4);
+    const gearB = createGearGroup(3.2, 12);
+    gearB.position.set(4.5, -3.5, 3.2);
+    scene.add(gearA, gearB);
+
     // Concentric brass gimbal cradle & trunnion bearings
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a438, roughness: 0.22, metalness: 0.88 });
     const outerFrame = new THREE.Mesh(new THREE.TorusGeometry(12.2, 0.24, 14, 56), brassMat);
     outerFrame.rotation.x = Math.PI / 2;
     outerFrame.position.y = -0.3;
@@ -160,7 +228,15 @@ export function ChronoMarble3D({ phase, runId, touchControls, onGameOver }: Chro
     const boardGroup = new THREE.Group();
     scene.add(boardGroup);
 
-    const walnutMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.38, metalness: 0.08 });
+    const walnutMat = new THREE.MeshPhysicalMaterial({
+      map: woodPbr.map,
+      normalMap: woodPbr.normalMap,
+      roughnessMap: woodPbr.roughnessMap,
+      roughness: 0.36,
+      metalness: 0.08,
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.24,
+    });
     const floorBoard = new THREE.Mesh(
       createBeveledBox(boardHalf * 2 + 0.16, 0.38, boardHalf * 2 + 0.16, 0.08, 2),
       walnutMat
@@ -206,7 +282,7 @@ export function ChronoMarble3D({ phase, runId, touchControls, onGameOver }: Chro
 
     const particles = createParticlePool(boardGroup as unknown as THREE.Scene, 80);
 
-    const camera = new THREE.PerspectiveCamera(44, 1, 0.3, 120);
+    const camera = new THREE.PerspectiveCamera(44, 1, 0.3, 480);
     camera.position.set(0, 19.5, 13.5);
     camera.lookAt(0, 0, 0);
     const handleResize = () => studio.resize(mountEl.clientWidth, mountEl.clientHeight, camera);
@@ -380,6 +456,9 @@ export function ChronoMarble3D({ phase, runId, touchControls, onGameOver }: Chro
     let hudTimer = 0;
 
     const stopLoop = studio.startLoop((dt, elapsed) => {
+      updateShaderTime(skyDome.material, elapsed);
+      gearA.rotation.y = elapsed * 0.18;
+      gearB.rotation.y = -elapsed * 0.27;
       for (const gm of gemMeshes) {
         if (!gm.taken) {
           gm.mesh.rotation.y = elapsed * 2.2;
@@ -389,12 +468,12 @@ export function ChronoMarble3D({ phase, runId, touchControls, onGameOver }: Chro
 
       if (phaseRef.current === 'title') {
         boardGroup.rotation.set(Math.sin(elapsed * 0.8) * 0.08, 0, Math.cos(elapsed * 0.7) * 0.08);
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
       if (phaseRef.current !== 'playing' || ended) {
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
@@ -517,7 +596,7 @@ export function ChronoMarble3D({ phase, runId, touchControls, onGameOver }: Chro
         setHud({ stage: stageIdx + 1, totalStages: STAGES.length, lives, score, gems: gemsPicked });
       }
 
-      renderer.render(scene, camera);
+      studio.render(camera);
     });
 
     return () => {

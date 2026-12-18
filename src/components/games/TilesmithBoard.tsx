@@ -9,6 +9,7 @@ import {
   undoTilesmithMove,
 } from '../../games/tilesmith/engine';
 import { soundEngine } from '../../utils/audio';
+import { createSandstoneStrataTextures, createWoodPBRTextures } from '../../utils/threeMaterials';
 import { createBeveledBox } from '../../utils/threePrimitives';
 import { createRoundedBoxShape, createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
@@ -184,13 +185,15 @@ export function TilesmithBoard({ phase, runId, bestScore, onGameOver }: Tilesmit
 
     const studio = createStudioScene(mount, {
       backgroundColor: 0xfaf8ef,
-      exposure: 0.88,
+      exposure: 0.9,
+      envTheme: 'studio',
+      bloom: { strength: 0.14, radius: 0.3, threshold: 0.94 },
     });
     const { scene, renderer, maxAnisotropy } = studio;
     renderer.domElement.setAttribute('data-testid', 'tilesmith-canvas');
 
     const camera = new THREE.PerspectiveCamera(34, 1, 0.5, 60);
-    camera.position.set(0, 14.0, 5.6);
+    camera.position.set(0, 15.2, 6.1);
     camera.lookAt(0, -0.15, 0.15);
 
     const hemi = new THREE.HemisphereLight(0xffffff, 0xc7bfb2, 0.62);
@@ -209,6 +212,19 @@ export function TilesmithBoard({ phase, runId, bestScore, onGameOver }: Tilesmit
     }
     scene.add(keyLight);
 
+    const sandstonePbr = createSandstoneStrataTextures(maxAnisotropy, 2, 2);
+    const walnutPbr = createWoodPBRTextures('#806f60', '#5e5043', maxAnisotropy, 2, 2);
+
+    // Warm Ivory Studio Tabletop Plane
+    const deskSurface = new THREE.Mesh(
+      new THREE.PlaneGeometry(40, 40),
+      new THREE.MeshStandardMaterial({ color: 0xf6f2e6, roughness: 0.88, metalness: 0.02, envMapIntensity: 0.16 })
+    );
+    deskSurface.rotation.x = -Math.PI * 0.5;
+    deskSurface.position.y = -0.58;
+    deskSurface.receiveShadow = true;
+    scene.add(deskSurface);
+
     // Classic Sandstone Beveled Board Tray
     const trayShape = createRoundedBoxShape(9.1, 9.1, 0.36);
     const trayGeo = new THREE.ExtrudeGeometry(trayShape, {
@@ -221,7 +237,15 @@ export function TilesmithBoard({ phase, runId, bestScore, onGameOver }: Tilesmit
     trayGeo.rotateX(-Math.PI * 0.5);
     const trayMesh = new THREE.Mesh(
       trayGeo,
-      new THREE.MeshStandardMaterial({ color: 0x9c8e80, roughness: 0.72, metalness: 0.04, envMapIntensity: 0.22 })
+      new THREE.MeshStandardMaterial({
+        color: 0xa49587,
+        normalMap: sandstonePbr.normalMap,
+        normalScale: new THREE.Vector2(0.28, 0.28),
+        roughnessMap: sandstonePbr.roughnessMap,
+        roughness: 0.72,
+        metalness: 0.04,
+        envMapIntensity: 0.22,
+      })
     );
     trayMesh.position.y = -0.5;
     trayMesh.receiveShadow = true;
@@ -241,7 +265,15 @@ export function TilesmithBoard({ phase, runId, bestScore, onGameOver }: Tilesmit
     collarGeo.rotateX(-Math.PI * 0.5);
     const collarMesh = new THREE.Mesh(
       collarGeo,
-      new THREE.MeshStandardMaterial({ color: 0x7e6f60, roughness: 0.65, metalness: 0.06, envMapIntensity: 0.25 })
+      new THREE.MeshStandardMaterial({
+        map: walnutPbr.map,
+        normalMap: walnutPbr.normalMap,
+        normalScale: new THREE.Vector2(0.4, 0.4),
+        roughnessMap: walnutPbr.roughnessMap,
+        roughness: 0.62,
+        metalness: 0.06,
+        envMapIntensity: 0.25,
+      })
     );
     collarMesh.position.y = -0.34;
     collarMesh.receiveShadow = true;
@@ -249,7 +281,14 @@ export function TilesmithBoard({ phase, runId, bestScore, onGameOver }: Tilesmit
 
     // 16 Rounded Chamfered Recessed Pocket Slots
     const slotGeo = createBeveledBox(1.86, 0.08, 1.86, 0.16, 2);
-    const slotMat = new THREE.MeshStandardMaterial({ color: 0xb8aa9c, roughness: 0.88, metalness: 0.02, envMapIntensity: 0.18 });
+    const slotMat = new THREE.MeshStandardMaterial({
+      color: 0xc2b4a5,
+      normalMap: sandstonePbr.normalMap,
+      normalScale: new THREE.Vector2(0.22, 0.22),
+      roughness: 0.85,
+      metalness: 0.02,
+      envMapIntensity: 0.18,
+    });
     const slotsMesh = new THREE.InstancedMesh(slotGeo, slotMat, 16);
     slotsMesh.receiveShadow = true;
     const dummy = new THREE.Object3D();
@@ -421,7 +460,7 @@ export function TilesmithBoard({ phase, runId, bestScore, onGameOver }: Tilesmit
         tv.group.scale.set(tv.scale, tv.scale, tv.scale);
       }
 
-      renderer.render(scene, camera);
+      studio.render(camera);
       return moving;
     });
 

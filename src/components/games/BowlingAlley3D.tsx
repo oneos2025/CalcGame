@@ -4,11 +4,12 @@ import { soundEngine } from '../../utils/audio';
 import {
   addThreePointLighting,
   createMapleLaneTextures,
+  createMetalPBRTextures,
   createParticlePool,
   createSkyGradientDome,
-  createWoodGrainTexture,
+  createWoodPBRTextures,
 } from '../../utils/threeMaterials';
-import { createBeveledBox } from '../../utils/threePrimitives';
+import { createBeveledBox, updateShaderTime } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 
@@ -79,31 +80,46 @@ export function BowlingAlley3D({ phase, runId, onGameOver }: BowlingAlley3DProps
 
     const studio = createStudioScene(mountEl, {
       backgroundColor: 0x0b0e18,
-      fogColor: 0x0d1220,
-      fogNear: 24,
-      fogFar: 62,
-      exposure: 1.16,
+      fogColor: 0x0d1222,
+      fogExp2: 0.014,
+      exposure: 1.18,
+      envTheme: 'warm-parlor',
+      bloom: { strength: 0.36, radius: 0.42, threshold: 0.86 },
     });
-    const { scene, renderer, isSoftwareGl, maxAnisotropy } = studio;
+    const { scene, isSoftwareGl, maxAnisotropy } = studio;
 
-    scene.add(createSkyGradientDome('#090b14', '#141a2b', '#1d243b'));
+    const skyDome = createSkyGradientDome('#090b14', '#161e33', '#232c48', {
+      starDensity: 0,
+      cloudDensity: 0,
+    });
+    scene.add(skyDome);
     addThreePointLighting(scene, {
       keyColor: 0xfff0d4,
-      keyIntensity: 2.4,
+      keyIntensity: 2.45,
       keyPos: [6, 16, 14],
-      hemiSky: 0x7dd3fc,
+      hemiSky: 0x93c5fd,
       hemiGround: 0x451a03,
-      hemiIntensity: 0.72,
+      hemiIntensity: 0.8,
       rimColor: 0xf43f5e,
-      rimIntensity: 0.85,
+      rimIntensity: 0.9,
       shadowBounds: 18,
       castShadow: !isSoftwareGl,
     });
 
+    // Warm pin-deck accent spotlight & approach ambient pool
+    const pinSpot = new THREE.PointLight(0xffedd5, 22, 18, 1.5);
+    pinSpot.position.set(0, 2.8, -17.4);
+    scene.add(pinSpot);
+    const approachLight = new THREE.PointLight(0x38bdf8, 12, 16, 1.6);
+    approachLight.position.set(0, 3.2, 6.0);
+    scene.add(approachLight);
+
     const laneW = 2.6;
     const laneLen = 30;
     const { map: mapleMap, bumpMap: mapleBump } = createMapleLaneTextures(maxAnisotropy);
-    const woodTrimTex = createWoodGrainTexture('#4b2b16', '#2e190c', maxAnisotropy, 2, 6);
+    const woodDeckPbr = createWoodPBRTextures('#533018', '#2f190a', maxAnisotropy, 2, 6);
+    const wallPanelPbr = createWoodPBRTextures('#311d11', '#1c0f08', maxAnisotropy, 4, 2);
+    const metalPbr = createMetalPBRTextures('#334155', maxAnisotropy, 2, 2);
 
     // Polished 39-board maple lane with target chevrons & foul line
     const lane = new THREE.Mesh(
@@ -138,15 +154,32 @@ export function BowlingAlley3D({ phase, runId, onGameOver }: BowlingAlley3DProps
       steps: 1,
     });
     gutterGeo.center();
-    const gutterMat = new THREE.MeshStandardMaterial({ color: 0x161b28, roughness: 0.48, metalness: 0.55 });
-    const railMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.72 });
+    const gutterMat = new THREE.MeshStandardMaterial({
+      color: 0x161b28,
+      roughness: 0.44,
+      metalness: 0.62,
+    });
+    const railMat = new THREE.MeshStandardMaterial({
+      map: metalPbr.map,
+      normalMap: metalPbr.normalMap,
+      roughnessMap: metalPbr.roughnessMap,
+      color: 0x1e293b,
+      roughness: 0.36,
+      metalness: 0.75,
+    });
     const neonMat = new THREE.MeshStandardMaterial({
-      color: 0x06b6d4,
-      emissive: 0x0891b2,
-      emissiveIntensity: 0.95,
+      color: 0x22d3ee,
+      emissive: 0x06b6d4,
+      emissiveIntensity: 1.25,
       roughness: 0.2,
     });
-    const wallSideMat = new THREE.MeshStandardMaterial({ map: woodTrimTex, roughness: 0.55, metalness: 0.12 });
+    const wallSideMat = new THREE.MeshStandardMaterial({
+      color: 0x16222f,
+      normalMap: woodDeckPbr.normalMap,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughness: 0.78,
+      metalness: 0.04,
+    });
 
     const neonPipeGeo = new THREE.CylinderGeometry(0.042, 0.042, laneLen, 10);
     neonPipeGeo.rotateX(Math.PI * 0.5);
@@ -165,19 +198,95 @@ export function BowlingAlley3D({ phase, runId, onGameOver }: BowlingAlley3DProps
       scene.add(gutter, rail, pipe, outerDeck);
     }
 
+    // Adjacent neighboring alley lanes + neon gutters for multi-lane depth
+    const adjLaneMat = new THREE.MeshPhysicalMaterial({
+      map: mapleMap,
+      bumpMap: mapleBump,
+      bumpScale: 0.03,
+      roughness: 0.2,
+      clearcoat: 0.72,
+      color: 0xd4b692,
+    });
+    const magentaNeonMat = new THREE.MeshStandardMaterial({
+      color: 0xf472b6,
+      emissive: 0xdb2777,
+      emissiveIntensity: 1.15,
+      roughness: 0.2,
+    });
+    for (const side of [-1, 1]) {
+      const adjX = side * 5.05;
+      const adjLane = new THREE.Mesh(createBeveledBox(laneW, 0.2, laneLen, 0.03, 2), adjLaneMat);
+      adjLane.position.set(adjX, -0.1, -6);
+      adjLane.receiveShadow = true;
+      const adjPipe = new THREE.Mesh(neonPipeGeo, magentaNeonMat);
+      adjPipe.position.set(adjX + side * (laneW * 0.5 + 0.3), 0.18, -6);
+      const adjFloor = new THREE.Mesh(createBeveledBox(2.2, 0.24, laneLen + 4, 0.04, 1), wallSideMat);
+      adjFloor.position.set(adjX + side * 2.2, -0.14, -5);
+      scene.add(adjLane, adjPipe, adjFloor);
+    }
+
+    // Full Bowling Hall Architecture: Wainscoted Side Walls, Acoustic Ceiling, Lounge Bench & Concourse Floor
+    const wainscotMat = new THREE.MeshStandardMaterial({
+      map: wallPanelPbr.map,
+      normalMap: wallPanelPbr.normalMap,
+      normalScale: new THREE.Vector2(0.24, 0.24),
+      roughnessMap: wallPanelPbr.roughnessMap,
+      roughness: 0.72,
+    });
+    const acousticWallMat = new THREE.MeshStandardMaterial({ color: 0x131926, roughness: 0.85, metalness: 0.1 });
+    for (const side of [-1, 1]) {
+      const wx = side * 7.8;
+      const lowerWall = new THREE.Mesh(createBeveledBox(0.4, 2.2, laneLen + 10, 0.04, 1), wainscotMat);
+      lowerWall.position.set(wx, 1.0, -4);
+      const upperWall = new THREE.Mesh(createBeveledBox(0.4, 4.0, laneLen + 10, 0.04, 1), acousticWallMat);
+      upperWall.position.set(wx, 4.1, -4);
+      const wallSconce = new THREE.Mesh(createBeveledBox(0.14, 0.12, laneLen + 6, 0.02, 1), neonMat);
+      wallSconce.position.set(wx - side * 0.24, 2.15, -4);
+      scene.add(lowerWall, upperWall, wallSconce);
+    }
+    const concourseFloor = new THREE.Mesh(
+      createBeveledBox(18, 0.25, 10, 0.05, 1),
+      new THREE.MeshStandardMaterial({ color: 0x171c2b, roughness: 0.82 })
+    );
+    concourseFloor.position.set(0, -0.16, 13.5);
+    concourseFloor.receiveShadow = true;
+    scene.add(concourseFloor);
+
+    // Lounge bench behind foul line
+    const loungeMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.68 });
+    const benchSeat = new THREE.Mesh(createBeveledBox(2.2, 0.22, 0.9, 0.06, 2), loungeMat);
+    benchSeat.position.set(2.4, 0.45, 9.6);
+    const benchBack = new THREE.Mesh(createBeveledBox(2.2, 0.65, 0.22, 0.05, 2), loungeMat);
+    benchBack.position.set(2.4, 0.82, 9.98);
+    scene.add(benchSeat, benchBack);
+
     // Architectural curved ceiling ribs framing the alley vista
-    const ceilingMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.7 });
+    const ceilingMat = new THREE.MeshStandardMaterial({
+      map: metalPbr.map,
+      normalMap: metalPbr.normalMap,
+      roughnessMap: metalPbr.roughnessMap,
+      color: 0x1e293b,
+      roughness: 0.42,
+      metalness: 0.72,
+    });
     for (let rz = 4; rz >= -16; rz -= 5) {
       const ribCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-2.85, -0.1, rz),
-        new THREE.Vector3(-2.75, 2.9, rz),
-        new THREE.Vector3(0, 3.65, rz),
-        new THREE.Vector3(2.75, 2.9, rz),
-        new THREE.Vector3(2.85, -0.1, rz),
+        new THREE.Vector3(-7.4, -0.1, rz),
+        new THREE.Vector3(-7.0, 3.6, rz),
+        new THREE.Vector3(0, 4.45, rz),
+        new THREE.Vector3(7.0, 3.6, rz),
+        new THREE.Vector3(7.4, -0.1, rz),
       ]);
-      const rib = new THREE.Mesh(new THREE.TubeGeometry(ribCurve, 20, 0.09, 8, false), ceilingMat);
+      const rib = new THREE.Mesh(new THREE.TubeGeometry(ribCurve, 24, 0.11, 8, false), ceilingMat);
       scene.add(rib);
     }
+    const ceilingSlab = new THREE.Mesh(
+      new THREE.PlaneGeometry(18, laneLen + 14),
+      acousticWallMat
+    );
+    ceilingSlab.rotation.x = Math.PI * 0.5;
+    ceilingSlab.position.set(0, 4.68, -4);
+    scene.add(ceilingSlab);
 
     // Ball return track & rack of 3 glossy spare balls beside approach
     const returnHood = new THREE.Mesh(createBeveledBox(0.46, 0.34, 2.2, 0.08, 2), railMat);
@@ -187,32 +296,37 @@ export function BowlingAlley3D({ phase, runId, onGameOver }: BowlingAlley3DProps
     spareColors.forEach((sc, si) => {
       const sb = new THREE.Mesh(
         new THREE.SphereGeometry(0.24, 16, 12),
-        new THREE.MeshPhysicalMaterial({ color: sc, roughness: 0.14, clearcoat: 0.95 })
+        new THREE.MeshPhysicalMaterial({ color: sc, roughness: 0.12, clearcoat: 1.0 })
       );
       sb.position.set(-1.92, 0.42, 5.5 + si * 0.55);
       scene.add(sb);
     });
 
-    // Architectural Pin-Deck Masking Unit & Gantry
+    // Architectural Pin-Deck Masking Unit & Gantry with illuminated lane marquee
     const gantry = new THREE.Group();
     gantry.position.set(0, 0, -18.5);
     const lPost = new THREE.Mesh(createBeveledBox(0.36, 3.2, 0.48, 0.06, 2), ceilingMat);
     lPost.position.set(-1.88, 1.6, 0);
     const rPost = new THREE.Mesh(createBeveledBox(0.36, 3.2, 0.48, 0.06, 2), ceilingMat);
     rPost.position.set(1.88, 1.6, 0);
-    const header = new THREE.Mesh(createBeveledBox(4.2, 1.15, 0.58, 0.1, 2), ceilingMat);
-    header.position.set(0, 2.65, 0);
+    const header = new THREE.Mesh(createBeveledBox(13.2, 1.2, 0.58, 0.1, 2), ceilingMat);
+    header.position.set(0, 2.7, 0);
     const pinBackdrop = new THREE.Mesh(
-      createBeveledBox(3.4, 2.3, 0.3, 0.05, 1),
+      createBeveledBox(12.8, 2.4, 0.3, 0.05, 1),
       new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.8 })
     );
     pinBackdrop.position.set(0, 1.1, -2.5);
     const ledStrip = new THREE.Mesh(
       createBeveledBox(3.5, 0.14, 0.62, 0.04, 1),
-      new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.95 })
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 1.25 })
     );
     ledStrip.position.set(0, 2.15, 0.02);
-    gantry.add(lPost, rPost, header, pinBackdrop, ledStrip);
+    const marqueeGlow = new THREE.Mesh(
+      createBeveledBox(2.2, 0.45, 0.1, 0.04, 1),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.1 })
+    );
+    marqueeGlow.position.set(0, 2.78, 0.28);
+    gantry.add(lPost, rPost, header, pinBackdrop, ledStrip, marqueeGlow);
     scene.add(gantry);
 
     // 10 Sculpted Maple Pins with twin crimson neck bands
@@ -287,7 +401,7 @@ export function BowlingAlley3D({ phase, runId, onGameOver }: BowlingAlley3DProps
 
     const particles = createParticlePool(scene, 75);
 
-    const camera = new THREE.PerspectiveCamera(46, 1, 0.2, 85);
+    const camera = new THREE.PerspectiveCamera(46, 1, 0.2, 480);
     camera.position.set(0, 2.6, 11.4);
     camera.lookAt(0, 0.5, -14);
     const handleResize = () => studio.resize(mountEl.clientWidth, mountEl.clientHeight, camera);
@@ -429,16 +543,17 @@ export function BowlingAlley3D({ phase, runId, onGameOver }: BowlingAlley3DProps
     let hudTimer = 0;
 
     const stopLoop = studio.startLoop((dt, elapsed) => {
+      updateShaderTime(skyDome.material, elapsed);
       if (phaseRef.current === 'title') {
         camera.position.set(Math.sin(elapsed * 0.4) * 3.5, 2.8, 9.5);
         camera.lookAt(0, 0.5, -12);
         aimGuide.visible = false;
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
       if (phaseRef.current !== 'playing') {
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
@@ -611,7 +726,7 @@ export function BowlingAlley3D({ phase, runId, onGameOver }: BowlingAlley3DProps
         }));
       }
 
-      renderer.render(scene, camera);
+      studio.render(camera);
     });
 
     return () => {

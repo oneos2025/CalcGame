@@ -13,6 +13,7 @@ import {
   WordVaultState,
 } from '../../games/word-vault/engine';
 import { soundEngine } from '../../utils/audio';
+import { createMetalPBRTextures } from '../../utils/threeMaterials';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 
@@ -60,7 +61,7 @@ function getCubePalette(status: LetterStatus): {
     case 'tbd':
       return { bg: '#1B2333', border: '#94A3B8', fg: '#FFFFFF', bodyHex: 0x1e293b };
     case 'empty':
-      return { bg: '#121722', border: '#2A3346', fg: '#FFFFFF', bodyHex: 0x131926 };
+      return { bg: '#1e293b', border: '#475569', fg: '#FFFFFF', bodyHex: 0x263449 };
   }
 }
 
@@ -212,7 +213,9 @@ export function WordVaultBoard({ phase, runId, onGameOver }: WordVaultBoardProps
 
     const studio = createStudioScene(mount, {
       backgroundColor: 0x0d1016,
-      exposure: 0.92,
+      exposure: 0.96,
+      envTheme: 'neon',
+      bloom: { strength: 0.16, radius: 0.3, threshold: 0.9 },
     });
     const { scene, renderer, maxAnisotropy } = studio;
     renderer.domElement.setAttribute('data-testid', 'wordvault-canvas');
@@ -221,17 +224,27 @@ export function WordVaultBoard({ phase, runId, onGameOver }: WordVaultBoardProps
     camera.position.set(0, -0.35, 13.4);
     camera.lookAt(0, 0, 0);
 
-    const hemi = new THREE.HemisphereLight(0xcbd5e1, 0x0f172a, 0.58);
+    const hemi = new THREE.HemisphereLight(0xe2e8f0, 0x1e293b, 0.92);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.15);
+    const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.38);
     keyLight.position.set(5, 8, 12);
     scene.add(keyLight);
+
+    const steelPbr = createMetalPBRTextures('#2c3a52', maxAnisotropy, 2, 2);
 
     // Metallic Vault Backing Bezel
     const vaultFrame = new THREE.Mesh(
       new THREE.BoxGeometry(5.65, 6.72, 0.36),
-      new THREE.MeshStandardMaterial({ color: 0x161c28, roughness: 0.58, metalness: 0.4, envMapIntensity: 0.22 })
+      new THREE.MeshStandardMaterial({
+        map: steelPbr.map,
+        normalMap: steelPbr.normalMap,
+        normalScale: new THREE.Vector2(0.32, 0.32),
+        roughnessMap: steelPbr.roughnessMap,
+        roughness: 0.48,
+        metalness: 0.42,
+        envMapIntensity: 0.55,
+      })
     );
     vaultFrame.position.set(0, 0, -0.44);
     scene.add(vaultFrame);
@@ -421,7 +434,7 @@ export function WordVaultBoard({ phase, runId, onGameOver }: WordVaultBoardProps
         }
       }
 
-      renderer.render(scene, camera);
+      studio.render(camera);
       return animating;
     });
 

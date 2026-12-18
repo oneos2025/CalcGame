@@ -1,14 +1,18 @@
 import * as THREE from 'three';
+import { createNormalMapFromHeight } from '../../utils/threeMaterials';
+import { createAnimatedWaterMaterial } from '../../utils/threePrimitives';
 
 export interface AsphaltTextureSet {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
+  normalMap: THREE.DataTexture;
   roughnessMap: THREE.CanvasTexture;
 }
 
 export interface SurfacePairTextures {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
+  normalMap?: THREE.DataTexture;
 }
 
 function hash2d(x: number, y: number): number {
@@ -115,7 +119,13 @@ export function createAsphaltTextures(maxAniso: number): AsphaltTextureSet {
   roughnessMap.wrapT = THREE.RepeatWrapping;
   roughnessMap.anisotropy = maxAniso;
 
-  return { map, bumpMap, roughnessMap };
+  const normalHeights = new Float32Array(size * size);
+  for (let i = 0; i < size * size; i++) {
+    normalHeights[i] = bd[i * 4] / 255;
+  }
+  const normalMap = createNormalMapFromHeight(normalHeights, size, 2.2, maxAniso, 1, 1);
+
+  return { map, bumpMap, normalMap, roughnessMap };
 }
 
 export function createKerbTextures(maxAniso: number): SurfacePairTextures {
@@ -272,7 +282,13 @@ export function createGrassTextures(maxAniso: number): SurfacePairTextures {
   bumpMap.repeat.set(36, 36);
   bumpMap.anisotropy = maxAniso;
 
-  return { map, bumpMap };
+  const grassHeights = new Float32Array(size * size);
+  for (let i = 0; i < size * size; i++) {
+    grassHeights[i] = bd[i * 4] / 255;
+  }
+  const normalMap = createNormalMapFromHeight(grassHeights, size, 2.0, maxAniso, 36, 36);
+
+  return { map, bumpMap, normalMap };
 }
 
 export function createArmcoTextures(maxAniso: number): SurfacePairTextures {
@@ -1514,6 +1530,8 @@ export function createUndulatingCircuitTerrain(
     vertexColors: true,
     map: grassTex.map,
     bumpMap: grassTex.bumpMap,
+    normalMap: grassTex.normalMap,
+    normalScale: new THREE.Vector2(0.75, 0.75),
     bumpScale: 0.08,
     roughness: 0.9,
     metalness: 0.0,
@@ -1549,25 +1567,14 @@ export function createOrganicLakeGroup(wx: number, wz: number): {
 
   const waterGeo = new THREE.ShapeGeometry(lakeShape, 24);
   waterGeo.rotateX(Math.PI * 0.5);
-  const waterMat = new THREE.MeshPhysicalMaterial({
+  const waterMat = createAnimatedWaterMaterial({
     color: 0x0284c7,
-    roughness: 0.1,
-    metalness: 0.25,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
+    emissive: 0x03283d,
+    waveAmp: 0.14,
+    waveFreq: 0.35,
+    foamColor: 0xe0f2fe,
+    skyReflectColor: 0x7dd3fc,
   });
-  waterMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = { value: 0 };
-    waterMat.userData.shader = shader;
-    shader.vertexShader = 'uniform float uTime;\n' + shader.vertexShader;
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `
-      #include <begin_vertex>
-      transformed.y += sin(position.x * 0.55 + uTime * 2.1) * 0.07 + cos(position.z * 0.65 - uTime * 1.6) * 0.06;
-      `
-    );
-  };
   const water = new THREE.Mesh(waterGeo, waterMat);
   water.position.y = 0.04;
 

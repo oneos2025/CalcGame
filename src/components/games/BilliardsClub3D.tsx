@@ -7,9 +7,9 @@ import {
   createFeltBilliardTextures,
   createParticlePool,
   createSkyGradientDome,
-  createWoodGrainTexture,
+  createWoodPBRTextures,
 } from '../../utils/threeMaterials';
-import { createBeveledBox } from '../../utils/threePrimitives';
+import { createBeveledBox, updateShaderTime } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 
@@ -104,23 +104,28 @@ export function BilliardsClub3D({ phase, runId, onGameOver }: BilliardsClub3DPro
 
     const studio = createStudioScene(mountEl, {
       backgroundColor: 0x0b0e14,
-      fogColor: 0x0b0e14,
-      fogNear: 25,
-      fogFar: 65,
-      exposure: 1.15,
+      fogColor: 0x10141e,
+      fogExp2: 0.012,
+      exposure: 1.18,
+      envTheme: 'warm-parlor',
+      bloom: { strength: 0.32, radius: 0.4, threshold: 0.88 },
     });
-    const { scene, renderer, isSoftwareGl, maxAnisotropy } = studio;
+    const { scene, isSoftwareGl, maxAnisotropy } = studio;
 
-    scene.add(createSkyGradientDome('#090b10', '#121722', '#1c2331'));
+    const skyDome = createSkyGradientDome('#090b10', '#161b26', '#25211c', {
+      starDensity: 0,
+      cloudDensity: 0,
+    });
+    scene.add(skyDome);
     addThreePointLighting(scene, {
       keyColor: 0xfff5de,
       keyIntensity: 2.5,
       keyPos: [6, 18, 6],
-      hemiSky: 0xdbeafe,
+      hemiSky: 0xffe4b8,
       hemiGround: 0x064e3b,
-      hemiIntensity: 0.75,
+      hemiIntensity: 0.78,
       rimColor: 0xf59e0b,
-      rimIntensity: 0.65,
+      rimIntensity: 0.75,
       shadowBounds: 14,
       castShadow: !isSoftwareGl,
     });
@@ -129,33 +134,133 @@ export function BilliardsClub3D({ phase, runId, onGameOver }: BilliardsClub3DPro
     const halfL = 8.2;
     const ballR = 0.28;
 
-    const woodTex = createWoodGrainTexture('#5a3018', '#331809', maxAnisotropy, 3, 1);
-    const { map: feltMap, bumpMap: feltBump } = createFeltBilliardTextures(maxAnisotropy, 4, 8);
+    const woodPbr = createWoodPBRTextures('#613218', '#331608', maxAnisotropy, 3, 1);
+    const floorWoodPbr = createWoodPBRTextures('#482a17', '#2b160a', maxAnisotropy, 4, 4);
+    const {
+      map: feltMap,
+      bumpMap: feltBump,
+      normalMap: feltNormal,
+      roughnessMap: feltRough,
+    } = createFeltBilliardTextures(maxAnisotropy, 4, 8);
 
     const railMat = new THREE.MeshPhysicalMaterial({
-      map: woodTex,
-      roughness: 0.28,
-      metalness: 0.14,
-      clearcoat: 0.55,
-      clearcoatRoughness: 0.2,
+      map: woodPbr.map,
+      normalMap: woodPbr.normalMap,
+      roughnessMap: woodPbr.roughnessMap,
+      roughness: 0.32,
+      metalness: 0.12,
+      clearcoat: 0.62,
+      clearcoatRoughness: 0.18,
     });
     const cushionFeltMat = new THREE.MeshStandardMaterial({
       map: feltMap,
       bumpMap: feltBump,
       bumpScale: 0.03,
+      normalMap: feltNormal,
+      roughnessMap: feltRough,
       roughness: 0.85,
     });
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a438, roughness: 0.22, metalness: 0.9 });
-    const pearlMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.18, metalness: 0.3 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a438, roughness: 0.2, metalness: 0.92 });
+    const pearlMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.16, metalness: 0.32 });
 
-    // Parlor floor + subtle area rug beneath table
+    // Mahogany Billiards Parlor: Plank Hardwood Floor, Crimson-Gold Hearth Rug & Wainscoted Walls
     const floorMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(34, 34),
-      new THREE.MeshStandardMaterial({ color: 0x0f141e, roughness: 0.9 })
+      new THREE.PlaneGeometry(42, 46),
+      new THREE.MeshStandardMaterial({
+        map: floorWoodPbr.map,
+        normalMap: floorWoodPbr.normalMap,
+        normalScale: new THREE.Vector2(0.08, 0.08),
+        roughnessMap: floorWoodPbr.roughnessMap,
+        roughness: 0.78,
+        metalness: 0.03,
+      })
     );
     floorMesh.rotation.x = -Math.PI * 0.5;
     floorMesh.position.y = -3.15;
+    floorMesh.receiveShadow = true;
     scene.add(floorMesh);
+
+    const rugTex = createCanvasTexture(256, (ctx, s) => {
+      ctx.fillStyle = '#4c141c';
+      ctx.fillRect(0, 0, s, s);
+      ctx.strokeStyle = '#d4a438';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(14, 14, s - 28, s - 28);
+      ctx.strokeStyle = '#0f5132';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(28, 28, s - 56, s - 56);
+    }, { anisotropy: maxAnisotropy });
+    const areaRug = new THREE.Mesh(
+      createBeveledBox(13.2, 0.05, 21.4, 0.02, 1),
+      new THREE.MeshStandardMaterial({ map: rugTex, roughness: 0.94 })
+    );
+    areaRug.position.y = -3.13;
+    areaRug.receiveShadow = true;
+    scene.add(areaRug);
+
+    const wallWainscotMat = new THREE.MeshStandardMaterial({
+      map: floorWoodPbr.map,
+      normalMap: floorWoodPbr.normalMap,
+      normalScale: new THREE.Vector2(0.08, 0.08),
+      roughness: 0.76,
+    });
+    const damaskWallMat = new THREE.MeshStandardMaterial({ color: 0x102820, roughness: 0.85 });
+    const wallSpecs: [number, number, number, number][] = [
+      [0, -18.5, 36, 0.4],
+      [0, 18.5, 36, 0.4],
+      [-16.5, 0, 0.4, 37],
+      [16.5, 0, 0.4, 37],
+    ];
+    for (const [wx, wz, ww, wd] of wallSpecs) {
+      const lower = new THREE.Mesh(createBeveledBox(ww, 3.2, wd, 0.04, 1), wallWainscotMat);
+      lower.position.set(wx, -1.55, wz);
+      const upper = new THREE.Mesh(createBeveledBox(ww, 9.5, wd, 0.04, 1), damaskWallMat);
+      upper.position.set(wx, 4.8, wz);
+      scene.add(lower, upper);
+    }
+
+    // Back-wall mahogany cue rack + brass wall sconces (outside camera sightline)
+    const cueRack = new THREE.Mesh(createBeveledBox(5.2, 3.4, 0.25, 0.06, 2), railMat);
+    cueRack.position.set(0, 1.8, -18.1);
+    scene.add(cueRack);
+    for (let ci = -1.6; ci <= 1.65; ci += 0.8) {
+      const spareCue = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.032, 0.056, 3.1, 10),
+        new THREE.MeshStandardMaterial({ color: 0xe6c28f, roughness: 0.35 })
+      );
+      spareCue.position.set(ci, 1.8, -17.92);
+      scene.add(spareCue);
+    }
+    const sconceBulbMat = new THREE.MeshStandardMaterial({
+      color: 0xffefc2,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.35,
+    });
+    for (const [sx, sz] of [
+      [-16.1, -6],
+      [-16.1, 6],
+      [16.1, -6],
+      [16.1, 6],
+      [-6, -18.1],
+      [6, -18.1],
+    ] as [number, number][]) {
+      const sconce = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), sconceBulbMat);
+      sconce.position.set(sx, 2.8, sz);
+      scene.add(sconce);
+    }
+    const sconceL = new THREE.PointLight(0xffb86c, 16, 26, 1.5);
+    sconceL.position.set(-10, 4.5, -10);
+    const sconceR = new THREE.PointLight(0xffb86c, 16, 26, 1.5);
+    sconceR.position.set(10, 4.5, -10);
+    scene.add(sconceL, sconceR);
+
+    // Side chalk cube & brass coaster on rail corner
+    const chalk = new THREE.Mesh(
+      createBeveledBox(0.2, 0.16, 0.2, 0.02, 1),
+      new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.9 })
+    );
+    chalk.position.set(halfW + 0.42, 0.56, halfL - 1.2);
+    scene.add(chalk);
 
     // Woven Baize Slate Bed + Beveled Mahogany Under-cabinet & Turned Fluted Legs
     const felt = new THREE.Mesh(
@@ -341,7 +446,7 @@ export function BilliardsClub3D({ phase, runId, onGameOver }: BilliardsClub3DPro
       }
     };
 
-    const camera = new THREE.PerspectiveCamera(44, 1, 0.3, 100);
+    const camera = new THREE.PerspectiveCamera(44, 1, 0.3, 480);
     camera.position.set(0, 14.5, 12.2);
     camera.lookAt(0, 0, -0.5);
     const handleResize = () => studio.resize(mountEl.clientWidth, mountEl.clientHeight, camera);
@@ -470,18 +575,19 @@ export function BilliardsClub3D({ phase, runId, onGameOver }: BilliardsClub3DPro
     let hudTimer = 0;
 
     const stopLoop = studio.startLoop((dt, elapsed) => {
+      updateShaderTime(skyDome.material, elapsed);
       if (phaseRef.current === 'title') {
         const a = elapsed * 0.25;
         camera.position.set(Math.sin(a) * 12, 11.5, Math.cos(a) * 12);
         camera.lookAt(0, 0, -0.5);
         cueStick.visible = false;
         aimLine.visible = false;
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
       if (phaseRef.current !== 'playing') {
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
@@ -662,7 +768,7 @@ export function BilliardsClub3D({ phase, runId, onGameOver }: BilliardsClub3DPro
         });
       }
 
-      renderer.render(scene, camera);
+      studio.render(camera);
     });
 
     return () => {

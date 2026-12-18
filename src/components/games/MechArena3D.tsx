@@ -4,10 +4,11 @@ import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
 import {
   addThreePointLighting,
-  createBrushedMetalTexture,
-  createGridTileTexture,
+  createMetalPBRTextures,
   createParticlePool,
   createSkyGradientDome,
+  createTechPanelPBRTextures,
+  PBRTextureSet,
 } from '../../utils/threeMaterials';
 import {
   createAnimatedWaterMaterial,
@@ -56,22 +57,26 @@ interface PlasmaShot {
   active: boolean;
 }
 
-function buildMechRig(chassisHex: number, coreHex: number, metalTex: THREE.CanvasTexture): MechModel {
+function buildMechRig(chassisHex: number, coreHex: number, metalPbr: PBRTextureSet): MechModel {
   const root = new THREE.Group();
   const metalMat = new THREE.MeshPhysicalMaterial({
     color: chassisHex,
-    map: metalTex,
-    roughness: 0.3,
-    metalness: 0.72,
+    map: metalPbr.map,
+    normalMap: metalPbr.normalMap,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: metalPbr.roughnessMap,
+    roughness: 0.42,
+    metalness: 0.44,
     clearcoat: 0.45,
+    envMapIntensity: 0.75,
   });
-  const jointMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.46, metalness: 0.82 });
-  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.2, metalness: 0.92 });
+  const jointMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.46, metalness: 0.68 });
+  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.18, metalness: 0.94 });
   const glowMat = new THREE.MeshStandardMaterial({
     color: coreHex,
     emissive: coreHex,
-    emissiveIntensity: 1.05,
-    roughness: 0.18,
+    emissiveIntensity: 1.35,
+    roughness: 0.16,
   });
 
   // Sculpted flared lower greave geometry via Lathe
@@ -82,7 +87,7 @@ function buildMechRig(chassisHex: number, coreHex: number, metalTex: THREE.Canva
     new THREE.Vector2(0.22, 0.42),
     new THREE.Vector2(0.16, 0.48),
   ];
-  const shinGeo = new THREE.LatheGeometry(shinPts, 14);
+  const shinGeo = new THREE.LatheGeometry(shinPts, 16);
   const thighGeo = createBeveledBox(0.4, 0.72, 0.48, 0.12, 2);
   const footGeo = createBeveledBox(0.56, 0.22, 0.88, 0.07, 2);
   const kneeGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.46, 12);
@@ -145,6 +150,19 @@ function buildMechRig(chassisHex: number, coreHex: number, metalTex: THREE.Canva
   chest.castShadow = true;
   torso.add(chest);
 
+  // Rear jump-thruster backpack + twin glowing exhaust vents
+  const pack = new THREE.Mesh(createBeveledBox(0.88, 0.72, 0.44, 0.1, 2), jointMat);
+  pack.position.set(0, 0.62, -0.74);
+  torso.add(pack);
+  for (const sx of [-0.26, 0.26]) {
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, 0.26, 12), chromeMat);
+    nozzle.rotation.x = 0.35;
+    nozzle.position.set(sx, 0.36, -0.95);
+    const jet = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), glowMat);
+    jet.position.set(sx, 0.28, -1.04);
+    torso.add(nozzle, jet);
+  }
+
   // Curved glowing panoramic visor & turbine chest core
   const visorCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-0.46, 0.78, 0.48),
@@ -162,7 +180,7 @@ function buildMechRig(chassisHex: number, coreHex: number, metalTex: THREE.Canva
   torso.add(coreCollar, coreVent);
 
   // Rounded shoulder pauldrons + twin rotary missile pods with exposed warhead tips
-  const pauldronGeo = new THREE.SphereGeometry(0.42, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6);
+  const pauldronGeo = new THREE.SphereGeometry(0.42, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.6);
   const podGeo = createBeveledBox(0.54, 0.46, 0.66, 0.11, 2);
   const tipGeo = new THREE.SphereGeometry(0.065, 8, 6);
   for (const sx of [-1, 1]) {
@@ -240,58 +258,129 @@ export function MechArena3D({ phase, runId, touchControls, onGameOver }: MechAre
     if (!mountEl) return;
 
     const studio = createStudioScene(mountEl, {
-      backgroundColor: 0x10141d,
-      fogColor: 0x171d2a,
-      fogNear: 36,
-      fogFar: 110,
-      exposure: 1.15,
+      backgroundColor: 0x0c101a,
+      fogColor: 0x161c2b,
+      fogExp2: 0.0085,
+      exposure: 1.16,
+      envTheme: 'neon',
+      bloom: { strength: 0.42, radius: 0.44, threshold: 0.82 },
     });
-    const { scene, renderer, isSoftwareGl, maxAnisotropy } = studio;
+    const { scene, isSoftwareGl, maxAnisotropy } = studio;
 
-    scene.add(createSkyGradientDome('#0c1018', '#1f2937', '#3b2416'));
+    const skyDome = createSkyGradientDome('#0a0e18', '#1f293c', '#542a16', {
+      cloudDensity: 0.25,
+      starDensity: 0.35,
+    });
+    scene.add(skyDome);
     const rig = addThreePointLighting(scene, {
       keyColor: 0xffd5a0,
-      keyIntensity: 2.35,
+      keyIntensity: 2.4,
       keyPos: [22, 34, 18],
       hemiSky: 0x67e8f9,
       hemiGround: 0x7c2d12,
-      hemiIntensity: 0.7,
+      hemiIntensity: 0.72,
       rimColor: 0x38bdf8,
-      rimIntensity: 0.95,
+      rimIntensity: 0.98,
       shadowBounds: 40,
       castShadow: !isSoftwareGl,
     });
 
-    const metalTex = createBrushedMetalTexture('#64748b', maxAnisotropy, 2, 2);
-    const floorTex = createGridTileTexture('#171c26', '#262f40', '#06b6d4', maxAnisotropy, 14, 14);
+    const metalPbr = createMetalPBRTextures('#7c8899', maxAnisotropy, 2, 2);
+    const deckPbr = createTechPanelPBRTextures('#171e2c', '#06b6d4', maxAnisotropy, 12, 12);
 
     const arenaHalf = 30;
     const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(arenaHalf * 2 + 6, arenaHalf * 2 + 6),
-      new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.65, metalness: 0.35 })
+      new THREE.PlaneGeometry(arenaHalf * 2 + 8, arenaHalf * 2 + 8),
+      new THREE.MeshStandardMaterial({
+        map: deckPbr.map,
+        normalMap: deckPbr.normalMap,
+        normalScale: new THREE.Vector2(0.8, 0.8),
+        roughnessMap: deckPbr.roughnessMap,
+        roughness: 0.56,
+        metalness: 0.45,
+      })
     );
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     scene.add(floor);
 
-    // Animated molten slag furnace troughs with beveled iron containment curbs
+    // Center holographic arena battle ring inlay
+    const centerRing = new THREE.Mesh(
+      new THREE.RingGeometry(4.6, 5.1, 48),
+      new THREE.MeshBasicMaterial({ color: 0x06b6d4, transparent: true, opacity: 0.42, side: THREE.DoubleSide })
+    );
+    centerRing.rotation.x = -Math.PI * 0.5;
+    centerRing.position.y = 0.03;
+    scene.add(centerRing);
+
+    // Animated molten slag furnace troughs + overhead crucible spout pipes + iron containment curbs
     const lavaMat = createAnimatedWaterMaterial({
       color: 0xf97316,
       emissive: 0xea580c,
-      roughness: 0.25,
+      roughness: 0.22,
       metalness: 0.1,
       waveAmp: 0.12,
       waveFreq: 0.55,
+      foamColor: 0xfef08a,
+      skyReflectColor: 0xfb923c,
     });
-    const ironCurbMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.75 });
+    const ironCurbMat = new THREE.MeshStandardMaterial({
+      map: metalPbr.map,
+      normalMap: metalPbr.normalMap,
+      color: 0x1e293b,
+      roughness: 0.48,
+      metalness: 0.78,
+    });
     for (const sx of [-1, 1]) {
-      const curb = new THREE.Mesh(createBeveledBox(3.4, 0.45, 22, 0.1, 2), ironCurbMat);
-      curb.position.set(sx * (arenaHalf + 1.4), 0.14, 0);
-      const vatGeo = new THREE.PlaneGeometry(2.4, 20, 8, 28);
+      const curb = new THREE.Mesh(createBeveledBox(3.6, 0.5, 24, 0.1, 2), ironCurbMat);
+      curb.position.set(sx * (arenaHalf + 1.5), 0.14, 0);
+      const vatGeo = new THREE.PlaneGeometry(2.6, 22, 8, 28);
       vatGeo.rotateX(-Math.PI * 0.5);
       const vat = new THREE.Mesh(vatGeo, lavaMat);
-      vat.position.set(sx * (arenaHalf + 1.4), 0.38, 0);
-      scene.add(curb, vat);
+      vat.position.set(sx * (arenaHalf + 1.5), 0.41, 0);
+      const forgeGlow = new THREE.PointLight(0xf97316, 24, 24, 1.5);
+      forgeGlow.position.set(sx * (arenaHalf + 1.2), 2.5, 0);
+      scene.add(curb, vat, forgeGlow);
+    }
+
+    // Perimeter Industrial Foundry Steel Colonnade & Overhead Gantry Trusses
+    const steelMat = new THREE.MeshStandardMaterial({
+      map: metalPbr.map,
+      normalMap: metalPbr.normalMap,
+      color: 0x263142,
+      roughness: 0.46,
+      metalness: 0.74,
+    });
+    const sodiumLampMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+    for (let i = -2; i <= 2; i++) {
+      const zPos = i * 14;
+      for (const sx of [-1, 1]) {
+        const xPos = sx * (arenaHalf + 3.4);
+        const beam = new THREE.Mesh(createBeveledBox(1.5, 23, 1.8, 0.14, 1), steelMat);
+        beam.position.set(xPos, 11.5, zPos);
+        scene.add(beam);
+      }
+      if (i <= 0 && i % 2 !== 0) {
+        const truss = new THREE.Mesh(createBeveledBox(arenaHalf * 2 + 8, 1.1, 1.2, 0.1, 1), steelMat);
+        truss.position.set(0, 22.4, zPos);
+        scene.add(truss);
+        for (const lx of [-18, 0, 18]) {
+          const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.65, 0.35, 12), sodiumLampMat);
+          lamp.position.set(lx, 21.7, zPos);
+          scene.add(lamp);
+        }
+      }
+    }
+    // Back catwalk railing + industrial silos framing skyline
+    for (let sx = -24; sx <= 24; sx += 16) {
+      const silo = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.4, 14, 18), steelMat);
+      silo.position.set(sx, 7, -arenaHalf - 5.5);
+      const siloDome = new THREE.Mesh(new THREE.SphereGeometry(3.2, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), steelMat);
+      siloDome.position.set(sx, 14, -arenaHalf - 5.5);
+      const warningRing = new THREE.Mesh(new THREE.TorusGeometry(3.32, 0.12, 8, 22), sodiumLampMat);
+      warningRing.rotation.x = Math.PI * 0.5;
+      warningRing.position.set(sx, 12.2, -arenaHalf - 5.5);
+      scene.add(silo, siloDome, warningRing);
     }
 
     // Sculpted flanged industrial foundry columns
@@ -310,26 +399,33 @@ export function MechArena3D({ phase, runId, touchControls, onGameOver }: MechAre
       new THREE.Vector2(2.25, 6.4),
       new THREE.Vector2(0, 6.6),
     ];
-    const pillarGeo = new THREE.LatheGeometry(pillarProfile, 16);
-    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.48, metalness: 0.65 });
+    const pillarGeo = new THREE.LatheGeometry(pillarProfile, 18);
+    const pillarMat = new THREE.MeshStandardMaterial({
+      map: metalPbr.map,
+      normalMap: metalPbr.normalMap,
+      roughnessMap: metalPbr.roughnessMap,
+      color: 0x3b485c,
+      roughness: 0.45,
+      metalness: 0.68,
+    });
     const collarMat = new THREE.MeshStandardMaterial({
       color: 0xf59e0b,
-      emissive: 0x78350f,
-      emissiveIntensity: 0.35,
-      roughness: 0.35,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.75,
+      roughness: 0.3,
     });
     for (const p of pillars) {
       const m = new THREE.Mesh(pillarGeo, pillarMat);
       m.position.set(p.x, 0, p.z);
       m.castShadow = !isSoftwareGl;
       m.receiveShadow = true;
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.92, 0.11, 8, 20), collarMat);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.94, 0.11, 10, 24), collarMat);
       ring.rotation.x = Math.PI * 0.5;
       ring.position.set(p.x, 3.2, p.z);
       scene.add(m, ring);
     }
 
-    const playerMech = buildMechRig(0x94a3b8, 0x22d3ee, metalTex);
+    const playerMech = buildMechRig(0xcbd5e1, 0x22d3ee, metalPbr);
     scene.add(playerMech.root);
 
     const reticle = new THREE.Mesh(
@@ -343,7 +439,7 @@ export function MechArena3D({ phase, runId, touchControls, onGameOver }: MechAre
     const enemies: EnemyMech[] = [];
     for (let i = 0; i < 8; i++) {
       const heavy = i % 3 === 2;
-      const em = buildMechRig(heavy ? 0x7f1d1d : 0x3f3f46, heavy ? 0xfbbf24 : 0xf43f5e, metalTex);
+      const em = buildMechRig(heavy ? 0xdc2626 : 0x64748b, heavy ? 0xfbbf24 : 0xf43f5e, metalPbr);
       if (heavy) em.root.scale.setScalar(1.22);
       em.root.visible = false;
       scene.add(em.root);
@@ -361,7 +457,7 @@ export function MechArena3D({ phase, runId, touchControls, onGameOver }: MechAre
     }
 
     const shots: PlasmaShot[] = [];
-    const shotGeo = new THREE.SphereGeometry(0.24, 8, 8);
+    const shotGeo = new THREE.SphereGeometry(0.24, 10, 8);
     const pShotMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
     const eShotMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
     for (let i = 0; i < 40; i++) {
@@ -384,7 +480,7 @@ export function MechArena3D({ phase, runId, touchControls, onGameOver }: MechAre
 
     const particles = createParticlePool(scene, 140);
 
-    const camera = new THREE.PerspectiveCamera(52, 1, 0.5, 180);
+    const camera = new THREE.PerspectiveCamera(52, 1, 0.5, 480);
     const handleResize = () => studio.resize(mountEl.clientWidth, mountEl.clientHeight, camera);
     handleResize();
     const ro = new ResizeObserver(handleResize);
@@ -540,17 +636,19 @@ export function MechArena3D({ phase, runId, touchControls, onGameOver }: MechAre
 
     const stopLoop = studio.startLoop((dt, elapsed) => {
       updateShaderTime(lavaMat, elapsed);
+      updateShaderTime(skyDome.material, elapsed);
+
       if (phaseRef.current === 'title') {
         const a = elapsed * 0.35;
         camera.position.set(Math.cos(a) * 14, 7.5, Math.sin(a) * 14);
         camera.lookAt(0, 1.8, 0);
         playerMech.torso.rotation.y = Math.sin(elapsed) * 0.6;
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
       if (phaseRef.current !== 'playing') {
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
@@ -719,7 +817,7 @@ export function MechArena3D({ phase, runId, touchControls, onGameOver }: MechAre
         });
       }
 
-      renderer.render(scene, camera);
+      studio.render(camera);
     });
 
     return () => {

@@ -8,7 +8,8 @@ import {
   stepCinderLeap,
 } from '../../games/cinder-leap/engine';
 import { soundEngine } from '../../utils/audio';
-import { createBeveledBox } from '../../utils/threePrimitives';
+import { createSkyGradientDome, createStoneMasonryTextures } from '../../utils/threeMaterials';
+import { createBeveledBox, createMountainRing, updateShaderTime } from '../../utils/threePrimitives';
 import { createContactShadowTexture, createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 
@@ -129,23 +130,24 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onGam
 
     const studio = createStudioScene(mount, {
       backgroundColor: 0x111726,
-      fogColor: 0x191f32,
-      fogNear: 48,
-      fogFar: 138,
-      exposure: 1.12,
+      fogColor: 0x1e1d36,
+      fogExp2: 0.0068,
+      exposure: 1.15,
+      envTheme: 'sunset',
+      bloom: { strength: 0.4, radius: 0.42, threshold: 0.84 },
     });
     const { scene, renderer, maxAnisotropy } = studio;
     renderer.domElement.setAttribute('data-testid', 'cinder-leap-canvas');
 
-    const camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.5, 220);
+    const camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.5, 480);
     camera.position.set(-2.5, 3.2, 34.5);
     camera.lookAt(1.5, 0.6, 0);
 
     // Dusk lighting
-    const hemi = new THREE.HemisphereLight(0xc7d2fe, 0x422a22, 0.95);
+    const hemi = new THREE.HemisphereLight(0xc7d2fe, 0x422a22, 0.98);
     scene.add(hemi);
 
-    const sunLight = new THREE.DirectionalLight(0xffb570, 2.25);
+    const sunLight = new THREE.DirectionalLight(0xffb570, 2.35);
     sunLight.position.set(22, 26, 22);
     if (!studio.isSoftwareGl) {
       sunLight.castShadow = true;
@@ -160,11 +162,33 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onGam
     }
     scene.add(sunLight);
 
-    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.75);
+    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.82);
     rimLight.position.set(-18, 10, -14);
     scene.add(rimLight);
 
-    // True procedural 3D crescent moon + twilight horizon band
+    // Atmospheric twilight sky dome + crescent moon + distant city mountains
+    const skyDome = createSkyGradientDome('#0c1022', '#261e40', '#7c342e', {
+      sunDir: [0.5, 0.16, -0.84],
+      sunColor: 0xfb923c,
+      cloudDensity: 0.62,
+      starDensity: 0.45,
+      radius: 210,
+    });
+    scene.add(skyDome);
+
+    const distantPeaks = createMountainRing({
+      innerRadius: 72,
+      outerRadius: 155,
+      height: 28,
+      seed: 4.1,
+      baseColor: 0x161b2c,
+      midColor: 0x262942,
+      peakColor: 0x563948,
+      snowLine: 0.9,
+    });
+    distantPeaks.position.y = -18;
+    scene.add(distantPeaks);
+
     const skyGroup = new THREE.Group();
     const moonShape = new THREE.Shape();
     moonShape.absarc(0, 0, 2.5, Math.PI * 0.35, -Math.PI * 0.35, true);
@@ -175,20 +199,27 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onGam
     );
     moonMesh.position.set(17.5, 12.2, -52);
     skyGroup.add(moonMesh);
-
-    // Distant twilight glow band
-    const horizonBand = new THREE.Mesh(
-      new THREE.PlaneGeometry(240, 22),
-      new THREE.MeshBasicMaterial({ color: 0x3b262d, fog: false, transparent: true, opacity: 0.45 })
-    );
-    horizonBand.position.set(0, -8, -56);
-    skyGroup.add(horizonBand);
     scene.add(skyGroup);
 
+    // PBR Stone & Brick textures
+    const gothicStonePbr = createStoneMasonryTextures(maxAnisotropy, 3, 2, [48, 56, 74]);
+    const brickPbr = createStoneMasonryTextures(maxAnisotropy, 2, 2, [148, 52, 46]);
+
     // Parallax Gothic Spire Towers (beveled shafts, cornices, octagonal spires, arched windows)
-    const towerMat = new THREE.MeshStandardMaterial({ color: 0x182032, roughness: 0.85, metalness: 0.1 });
-    const spireMat = new THREE.MeshStandardMaterial({ color: 0x243047, roughness: 0.65, metalness: 0.25 });
-    const winMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+    const towerMat = new THREE.MeshStandardMaterial({
+      map: gothicStonePbr.map,
+      normalMap: gothicStonePbr.normalMap,
+      roughnessMap: gothicStonePbr.roughnessMap,
+      color: 0x1c2539,
+      roughness: 0.82,
+      metalness: 0.12,
+    });
+    const spireMat = new THREE.MeshStandardMaterial({ color: 0x243047, roughness: 0.62, metalness: 0.28 });
+    const winMat = new THREE.MeshStandardMaterial({
+      color: 0xfde68a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.4,
+    });
     const winArchGeo = new THREE.CapsuleGeometry(0.22, 0.56, 4, 8);
     const towers: { group: THREE.Group; baseIdx: number }[] = [];
 
@@ -223,24 +254,42 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onGam
       towers.push({ group: tg, baseIdx: i });
     }
 
-    // Rooftop Platform Pool (clean crisp slate brick without UV stretching)
+    // Rooftop Platform Pool with stone masonry normal+roughness maps
     const facadeTex = createFacadeTexture(maxAnisotropy);
     facadeTex.repeat.set(3, 1);
     const buildingMat = new THREE.MeshStandardMaterial({
-      color: 0x242e42,
-      roughness: 0.82,
-      metalness: 0.1,
+      map: gothicStonePbr.map,
+      normalMap: gothicStonePbr.normalMap,
+      roughnessMap: gothicStonePbr.roughnessMap,
+      color: 0x3b4860,
+      roughness: 0.78,
+      metalness: 0.12,
     });
-    const corniceMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55, metalness: 0.25 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.4 });
-    const ironMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45, metalness: 0.7 });
-    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
-    const chimneyBrickMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.78, metalness: 0.08 });
+    const corniceMat = new THREE.MeshStandardMaterial({
+      normalMap: gothicStonePbr.normalMap,
+      color: 0x3a475e,
+      roughness: 0.52,
+      metalness: 0.26,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.34, metalness: 0.45 });
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.42, metalness: 0.74 });
+    const bulbMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xfbbf24,
+      emissiveIntensity: 1.5,
+    });
+    const chimneyBrickMat = new THREE.MeshStandardMaterial({
+      map: brickPbr.map,
+      normalMap: brickPbr.normalMap,
+      roughnessMap: brickPbr.roughnessMap,
+      roughness: 0.78,
+      metalness: 0.08,
+    });
     const chimneyRimMat = new THREE.MeshStandardMaterial({
       color: 0xf97316,
       emissive: 0x9a3412,
-      emissiveIntensity: 0.55,
-      roughness: 0.4,
+      emissiveIntensity: 0.65,
+      roughness: 0.38,
     });
 
     const unitBevel = createBeveledBox(1, 1, 1, 0.032, 2);
@@ -649,7 +698,8 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onGam
       );
       camera.lookAt(1.5, 0.5 + footWorldY * 0.15, 0);
 
-      renderer.render(scene, camera);
+      updateShaderTime(skyDome.material, s.elapsed);
+      studio.render(camera);
     });
 
     return () => {

@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 let cachedIsSoftwareGl: boolean | null = null;
 
@@ -27,11 +31,101 @@ export function detectSoftwareGl(): boolean {
   return cachedIsSoftwareGl;
 }
 
+export type EnvironmentTheme =
+  | 'studio'
+  | 'sunset'
+  | 'coastal'
+  | 'neon'
+  | 'warm-parlor'
+  | 'space'
+  | 'snow'
+  | 'canyon';
+
+function createThemedEnvironmentScene(theme: EnvironmentTheme): THREE.Scene {
+  if (theme === 'studio') {
+    return new RoomEnvironment();
+  }
+
+  const envScene = new THREE.Scene();
+
+  const palettes: Record<
+    Exclude<EnvironmentTheme, 'studio'>,
+    { bg: number; zenith: number; ground: number; key: number; fill: number; rim: number }
+  > = {
+    sunset: { bg: 0x3b2640, zenith: 0x6f4b82, ground: 0x4b2a18, key: 0xffb66b, fill: 0xf472b6, rim: 0x60a5fa },
+    coastal: { bg: 0x4895d6, zenith: 0x1e60a8, ground: 0x265952, key: 0xfff5d6, fill: 0x7dd3fc, rim: 0x38bdf8 },
+    neon: { bg: 0x0b1026, zenith: 0x16123b, ground: 0x070a18, key: 0x38bdf8, fill: 0xf43f5e, rim: 0xa855f7 },
+    'warm-parlor': { bg: 0x231710, zenith: 0x3c2719, ground: 0x1c2b22, key: 0xffdfa8, fill: 0xf59e0b, rim: 0x34d399 },
+    space: { bg: 0x060a18, zenith: 0x0f1a3d, ground: 0x03050d, key: 0xe0f2fe, fill: 0x6366f1, rim: 0xf97316 },
+    snow: { bg: 0x8dc2eb, zenith: 0x3b82c6, ground: 0xcbe4f7, key: 0xfff8e6, fill: 0x93c5fd, rim: 0xe0f2fe },
+    canyon: { bg: 0x9e5f3b, zenith: 0x3a6f9e, ground: 0x70391f, key: 0xffe4b5, fill: 0xfb923c, rim: 0xfacc15 },
+  };
+
+  const p = palettes[theme];
+  envScene.background = new THREE.Color(p.bg);
+
+  // Soft hemispherical ambient box
+  const hemi = new THREE.HemisphereLight(p.zenith, p.ground, 1.35);
+  envScene.add(hemi);
+
+  // Sculpted reflection light panels for glossy / metallic specular highlights
+  const panelGeo = new THREE.PlaneGeometry(14, 7);
+  const keyPanel = new THREE.Mesh(
+    panelGeo,
+    new THREE.MeshBasicMaterial({ color: p.key, side: THREE.DoubleSide })
+  );
+  keyPanel.position.set(12, 13, 10);
+  keyPanel.lookAt(0, 0, 0);
+  envScene.add(keyPanel);
+
+  const fillPanel = new THREE.Mesh(
+    new THREE.PlaneGeometry(16, 6),
+    new THREE.MeshBasicMaterial({ color: p.fill, side: THREE.DoubleSide })
+  );
+  fillPanel.position.set(-14, 8, 6);
+  fillPanel.lookAt(0, 0, 0);
+  envScene.add(fillPanel);
+
+  const rimPanel = new THREE.Mesh(
+    new THREE.PlaneGeometry(18, 4.5),
+    new THREE.MeshBasicMaterial({ color: p.rim, side: THREE.DoubleSide })
+  );
+  rimPanel.position.set(0, 6, -15);
+  rimPanel.lookAt(0, 0, 0);
+  envScene.add(rimPanel);
+
+  const overheadStrip = new THREE.Mesh(
+    new THREE.PlaneGeometry(20, 4),
+    new THREE.MeshBasicMaterial({ color: p.key, side: THREE.DoubleSide })
+  );
+  overheadStrip.position.set(0, 16, 0);
+  overheadStrip.rotation.x = Math.PI * 0.5;
+  envScene.add(overheadStrip);
+
+  const groundPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(36, 36),
+    new THREE.MeshBasicMaterial({ color: p.ground, side: THREE.DoubleSide })
+  );
+  groundPlane.position.set(0, -10, 0);
+  groundPlane.rotation.x = -Math.PI * 0.5;
+  envScene.add(groundPlane);
+
+  return envScene;
+}
+
+export interface BloomOptions {
+  strength?: number;
+  radius?: number;
+  threshold?: number;
+}
+
 export interface StudioContext {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   isSoftwareGl: boolean;
   maxAnisotropy: number;
+  composer: EffectComposer | null;
+  render: (camera: THREE.Camera, customScene?: THREE.Scene) => void;
   startLoop: (onTick: (dt: number, elapsed: number) => void) => () => void;
   createOnDemandController: (onTick: (dt: number, elapsed: number) => boolean) => {
     requestRender: () => void;
@@ -48,7 +142,11 @@ export function createStudioScene(
     fogColor?: number;
     fogNear?: number;
     fogFar?: number;
+    fogExp2?: number;
     exposure?: number;
+    envTheme?: EnvironmentTheme;
+    bloom?: boolean | BloomOptions;
+    shadows?: boolean;
   }
 ): StudioContext {
   const isSoftwareGl = detectSoftwareGl();
@@ -59,9 +157,9 @@ export function createStudioScene(
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = options.exposure ?? 1.1;
+  renderer.toneMappingExposure = options.exposure ?? 1.12;
   renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
-  renderer.shadowMap.enabled = !isSoftwareGl;
+  renderer.shadowMap.enabled = options.shadows !== false && !isSoftwareGl;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.domElement.style.width = '100%';
   renderer.domElement.style.height = '100%';
@@ -74,18 +172,76 @@ export function createStudioScene(
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(options.backgroundColor);
   if (options.fogColor !== undefined) {
-    scene.fog = new THREE.Fog(options.fogColor, options.fogNear ?? 35, options.fogFar ?? 160);
+    if (options.fogExp2 !== undefined) {
+      scene.fog = new THREE.FogExp2(options.fogColor, options.fogExp2);
+    } else {
+      scene.fog = new THREE.Fog(options.fogColor, options.fogNear ?? 35, options.fogFar ?? 160);
+    }
   }
 
-  // Zero-dependency procedural studio environment map on every device
+  // Zero-dependency procedural themed PBR environment map
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
-  const roomEnv = new RoomEnvironment();
-  const envTex = pmremGenerator.fromScene(roomEnv, 0.04).texture;
+  const envScene = createThemedEnvironmentScene(options.envTheme ?? 'studio');
+  const envTex = pmremGenerator.fromScene(envScene, 0.04).texture;
   scene.environment = envTex;
-  roomEnv.dispose();
+  disposeObject3D(envScene);
+  if (typeof (envScene as { dispose?: () => void }).dispose === 'function') {
+    (envScene as { dispose: () => void }).dispose();
+  }
   pmremGenerator.dispose();
 
   const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
+
+  // HDR Bloom post-processing pipeline on hardware GPUs
+  let composer: EffectComposer | null = null;
+  let renderPass: RenderPass | null = null;
+  let bloomPass: UnrealBloomPass | null = null;
+  let composerRT: THREE.WebGLRenderTarget | null = null;
+  const bloomOpt = options.bloom;
+  const enableBloom = !isSoftwareGl && bloomOpt !== false;
+  if (enableBloom) {
+    const initW = Math.max(1, mountEl.clientWidth || 800);
+    const initH = Math.max(1, mountEl.clientHeight || 600);
+    composerRT = new THREE.WebGLRenderTarget(initW, initH, {
+      type: THREE.HalfFloatType,
+      samples: 2,
+    });
+    composer = new EffectComposer(renderer, composerRT);
+    composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderPass = new RenderPass(scene, new THREE.PerspectiveCamera());
+    composer.addPass(renderPass);
+
+    const bConf = typeof bloomOpt === 'object' ? bloomOpt : {};
+    bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(initW, initH),
+      bConf.strength ?? 0.34,
+      bConf.radius ?? 0.42,
+      bConf.threshold ?? 0.88
+    );
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
+  }
+
+  let contextLost = false;
+  const onContextLost = (e: Event) => {
+    e.preventDefault();
+    contextLost = true;
+  };
+  const onContextRestored = () => {
+    contextLost = false;
+  };
+  renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+  renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
+
+  const render = (camera: THREE.Camera, customScene?: THREE.Scene) => {
+    if (contextLost) return;
+    if (composer && renderPass && (!customScene || customScene === scene)) {
+      renderPass.camera = camera;
+      composer.render();
+    } else {
+      renderer.render(customScene ?? scene, camera);
+    }
+  };
 
   const resize = (
     width: number,
@@ -95,6 +251,12 @@ export function createStudioScene(
     const w = Math.max(1, Math.floor(width));
     const h = Math.max(1, Math.floor(height));
     renderer.setSize(w, h, false);
+    if (composer) {
+      composer.setSize(w, h);
+    }
+    if (bloomPass) {
+      bloomPass.resolution.set(w, h);
+    }
     if (camera instanceof THREE.PerspectiveCamera) {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
@@ -147,7 +309,9 @@ export function createStudioScene(
       const now = performance.now();
       const dt = Math.min(Math.max((now - last) / 1000, 0), 0.05);
       last = now;
-      onTick(dt, (now - start) / 1000);
+      if (!contextLost) {
+        onTick(dt, (now - start) / 1000);
+      }
       if (stopped) return;
       if (isSoftwareGl) {
         afterDraw(tick, (id) => { timerId = id; }, () => stopped);
@@ -187,7 +351,7 @@ export function createStudioScene(
         const now = performance.now();
         const dt = Math.min(Math.max((now - last) / 1000, 0.001), 0.05);
         last = now;
-        const keepGoing = onTick(dt, (now - start) / 1000);
+        const keepGoing = contextLost ? false : onTick(dt, (now - start) / 1000);
 
         const done = () => {
           renderBusy = false;
@@ -215,6 +379,10 @@ export function createStudioScene(
   };
 
   const dispose = () => {
+    renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
+    composer?.dispose();
+    composerRT?.dispose();
     envTex.dispose();
     disposeObject3D(scene);
     renderer.dispose();
@@ -228,6 +396,8 @@ export function createStudioScene(
     scene,
     isSoftwareGl,
     maxAnisotropy,
+    composer,
+    render,
     startLoop,
     createOnDemandController,
     resize,
@@ -258,8 +428,8 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
-  grad.addColorStop(0, 'rgba(0, 0, 0, 0.55)');
-  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.22)');
+  grad.addColorStop(0, 'rgba(0, 0, 0, 0.58)');
+  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.24)');
   grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 128);

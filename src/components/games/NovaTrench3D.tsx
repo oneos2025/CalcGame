@@ -4,12 +4,18 @@ import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
 import {
   addThreePointLighting,
-  createBrushedMetalTexture,
-  createGridTileTexture,
+  createMetalPBRTextures,
   createParticlePool,
   createSkyGradientDome,
+  createTechPanelPBRTextures,
+  PBRTextureSet,
 } from '../../utils/threeMaterials';
-import { createAirfoilWingGeometry, createBeveledBox } from '../../utils/threePrimitives';
+import {
+  createAirfoilWingGeometry,
+  createBeveledBox,
+  createThrusterPlume,
+  updateShaderTime,
+} from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 
@@ -40,22 +46,25 @@ interface LaserBolt {
   active: boolean;
 }
 
-function buildStarfighter(metalTex: THREE.CanvasTexture): THREE.Group {
+function buildStarfighter(metalPbr: PBRTextureSet): { group: THREE.Group; plumes: THREE.Group[] } {
   const g = new THREE.Group();
   const bodyMat = new THREE.MeshPhysicalMaterial({
     color: 0xe2e8f0,
-    map: metalTex,
+    map: metalPbr.map,
+    normalMap: metalPbr.normalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: metalPbr.roughnessMap,
     roughness: 0.24,
-    metalness: 0.68,
-    clearcoat: 0.78,
+    metalness: 0.72,
+    clearcoat: 0.85,
   });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.3, metalness: 0.45 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.8 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.28, metalness: 0.5 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.84 });
   const glowMat = new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
-    emissive: 0x0284c7,
-    emissiveIntensity: 1.15,
-    roughness: 0.16,
+    emissive: 0x0ea5e9,
+    emissiveIntensity: 1.4,
+    roughness: 0.14,
   });
 
   // Sculpted LatheGeometry needle-nose starfighter fuselage
@@ -68,19 +77,31 @@ function buildStarfighter(metalTex: THREE.CanvasTexture): THREE.Group {
     new THREE.Vector2(0.28, 1.32),
     new THREE.Vector2(0.0, 1.38),
   ];
-  const hullGeo = new THREE.LatheGeometry(hullPts, 18);
+  const hullGeo = new THREE.LatheGeometry(hullPts, 20);
   hullGeo.rotateX(Math.PI * 0.5);
   const hull = new THREE.Mesh(hullGeo, bodyMat);
   hull.scale.set(1.08, 0.76, 1.0);
   g.add(hull);
 
-  // Tinted bubble canopy + dorsal spine
-  const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 10), glowMat);
+  // Tinted bubble canopy + astromech sensor dome
+  const canopy = new THREE.Mesh(
+    new THREE.SphereGeometry(0.28, 16, 12),
+    new THREE.MeshPhysicalMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.45,
+      roughness: 0.08,
+      metalness: 0.2,
+      clearcoat: 1.0,
+    })
+  );
   canopy.scale.set(0.84, 0.62, 1.85);
   canopy.position.set(0, 0.24, -0.05);
-  g.add(canopy);
+  const astro = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), trimMat);
+  astro.position.set(0, 0.28, 0.66);
+  g.add(canopy, astro);
 
-  // Swept cambered airfoil main delta wings
+  // Swept cambered airfoil main delta wings + trim stripes
   const mainWingGeo = createAirfoilWingGeometry(3.85, 1.25, 0.46, 0.14, 0.55);
   mainWingGeo.rotateY(Math.PI * 0.5);
   const mainWings = new THREE.Mesh(mainWingGeo, bodyMat);
@@ -105,7 +126,8 @@ function buildStarfighter(metalTex: THREE.CanvasTexture): THREE.Group {
   finGeo.translate(0.03, 0.16, 0.52);
   g.add(new THREE.Mesh(finGeo, trimMat));
 
-  // Cheek intakes, wingtip laser pods & twin plasma exhaust cowlings
+  // Cheek intakes, wingtip laser pods & twin volumetric plasma thruster plumes
+  const plumes: THREE.Group[] = [];
   for (const s of [-1, 1]) {
     const intake = new THREE.Mesh(createBeveledBox(0.28, 0.26, 0.78, 0.08, 2), darkMat);
     intake.position.set(s * 0.36, 0.02, 0.25);
@@ -114,18 +136,18 @@ function buildStarfighter(metalTex: THREE.CanvasTexture): THREE.Group {
     tipPod.rotation.x = Math.PI / 2;
     tipPod.position.set(s * 1.9, 0.12, 0.48);
 
-    const tipGlow = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), glowMat);
+    const tipGlow = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), glowMat);
     tipGlow.position.set(s * 1.9, 0.12, -0.28);
 
-    const nozzle = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.045, 8, 16), darkMat);
+    const nozzle = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.045, 10, 18), darkMat);
     nozzle.position.set(s * 0.32, 0.02, 1.18);
-    const engine = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.62, 12), glowMat);
-    engine.rotation.x = Math.PI / 2;
-    engine.position.set(s * 0.32, 0.02, 1.46);
-    g.add(intake, tipPod, tipGlow, nozzle, engine);
+    const plume = createThrusterPlume(0x38bdf8, 0xe0f2fe, 0.17, 1.35);
+    plume.position.set(s * 0.32, 0.02, 1.24);
+    plumes.push(plume);
+    g.add(intake, tipPod, tipGlow, nozzle, plume);
   }
 
-  return g;
+  return { group: g, plumes };
 }
 
 export function NovaTrench3D({ phase, runId, touchControls, onGameOver }: NovaTrench3DProps) {
@@ -144,23 +166,31 @@ export function NovaTrench3D({ phase, runId, touchControls, onGameOver }: NovaTr
 
     const studio = createStudioScene(mountEl, {
       backgroundColor: 0x040710,
-      fogColor: 0x070d1d,
-      fogNear: 28,
-      fogFar: 118,
+      fogColor: 0x081022,
+      fogExp2: 0.0095,
       exposure: 1.18,
+      envTheme: 'space',
+      bloom: { strength: 0.46, radius: 0.48, threshold: 0.8 },
     });
-    const { scene, renderer, maxAnisotropy } = studio;
+    const { scene, maxAnisotropy } = studio;
 
-    scene.add(createSkyGradientDome('#020409', '#091124', '#162544'));
+    const skyDome = createSkyGradientDome('#02040a', '#0a142d', '#16254a', {
+      starDensity: 1.0,
+      cloudDensity: 0,
+      nebulaColor: 0x1d4ed8,
+      sunDir: [0, 0.18, -0.95],
+      sunColor: 0x7dd3fc,
+    });
+    scene.add(skyDome);
     addThreePointLighting(scene, {
       keyColor: 0xdbeafe,
-      keyIntensity: 2.2,
-      keyPos: [8, 22, 16],
+      keyIntensity: 2.35,
+      keyPos: [10, 26, 18],
       hemiSky: 0x38bdf8,
       hemiGround: 0x1e1b4b,
-      hemiIntensity: 0.72,
+      hemiIntensity: 0.78,
       rimColor: 0xf97316,
-      rimIntensity: 0.9,
+      rimIntensity: 0.98,
       castShadow: false,
     });
 
@@ -169,15 +199,28 @@ export function NovaTrench3D({ phase, runId, touchControls, onGameOver }: NovaTr
     const segLen = 9.0;
     const segCount = 16;
 
-    const hullTex = createGridTileTexture('#141c2c', '#26344f', '#f97316', maxAnisotropy, 4, 4);
-    const trenchMat = new THREE.MeshStandardMaterial({ map: hullTex, roughness: 0.46, metalness: 0.58 });
-    const ribMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.36, metalness: 0.78 });
-    const conduitMat = new THREE.MeshStandardMaterial({
-      color: 0x0284c7,
-      emissive: 0x0ea5e9,
-      emissiveIntensity: 0.75,
-      roughness: 0.25,
+    const hullPbr = createTechPanelPBRTextures('#172133', '#f97316', maxAnisotropy, 4, 4);
+    const trenchMat = new THREE.MeshStandardMaterial({
+      map: hullPbr.map,
+      normalMap: hullPbr.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: hullPbr.roughnessMap,
+      roughness: 0.45,
+      metalness: 0.65,
     });
+    const ribMat = new THREE.MeshStandardMaterial({
+      normalMap: hullPbr.normalMap,
+      color: 0x334155,
+      roughness: 0.36,
+      metalness: 0.82,
+    });
+    const conduitMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.25,
+      roughness: 0.2,
+    });
+    const warningMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
 
     // Shared curved wall buttress rib geometry (ExtrudeGeometry)
     const ribShape = new THREE.Shape();
@@ -204,10 +247,22 @@ export function NovaTrench3D({ phase, runId, touchControls, onGameOver }: NovaTr
       const g = new THREE.Group();
       const floor = new THREE.Mesh(createBeveledBox(trenchHalfW * 2, 0.45, segLen, 0.08, 1), trenchMat);
       floor.position.y = -0.22;
-      const lWall = new THREE.Mesh(createBeveledBox(1.25, trenchH, segLen, 0.12, 1), trenchMat);
-      lWall.position.set(-trenchHalfW - 0.6, trenchH * 0.5 - 0.2, 0);
-      const rWall = new THREE.Mesh(createBeveledBox(1.25, trenchH, segLen, 0.12, 1), trenchMat);
-      rWall.position.set(trenchHalfW + 0.6, trenchH * 0.5 - 0.2, 0);
+      const lWall = new THREE.Mesh(createBeveledBox(1.4, trenchH, segLen, 0.12, 1), trenchMat);
+      lWall.position.set(-trenchHalfW - 0.65, trenchH * 0.5 - 0.2, 0);
+      const rWall = new THREE.Mesh(createBeveledBox(1.4, trenchH, segLen, 0.12, 1), trenchMat);
+      rWall.position.set(trenchHalfW + 0.65, trenchH * 0.5 - 0.2, 0);
+
+      // Exterior dreadnought upper surface hull deck & architectural superstructures
+      const lDeck = new THREE.Mesh(createBeveledBox(12, 0.8, segLen, 0.1, 1), ribMat);
+      lDeck.position.set(-trenchHalfW - 6.8, trenchH - 0.4, 0);
+      const rDeck = new THREE.Mesh(createBeveledBox(12, 0.8, segLen, 0.1, 1), ribMat);
+      rDeck.position.set(trenchHalfW + 6.8, trenchH - 0.4, 0);
+
+      const deckTowerH = 1.6 + ((i * 7) % 4) * 1.1;
+      const deckBlockL = new THREE.Mesh(createBeveledBox(3.4, deckTowerH, 4.8, 0.16, 1), trenchMat);
+      deckBlockL.position.set(-trenchHalfW - 3.6 - (i % 2) * 2.2, trenchH + deckTowerH * 0.5, 0);
+      const deckBlockR = new THREE.Mesh(createBeveledBox(3.4, deckTowerH * 0.9, 4.8, 0.16, 1), trenchMat);
+      deckBlockR.position.set(trenchHalfW + 3.6 + ((i + 1) % 2) * 2.2, trenchH + deckTowerH * 0.45, 0);
 
       const ribL = new THREE.Mesh(ribGeo, ribMat);
       ribL.position.set(-trenchHalfW, 0, 0);
@@ -219,45 +274,61 @@ export function NovaTrench3D({ phase, runId, touchControls, onGameOver }: NovaTr
       pipeL.position.set(-trenchHalfW + 0.15, 2.2, 0);
       const pipeR = new THREE.Mesh(conduitGeo, conduitMat);
       pipeR.position.set(trenchHalfW - 0.15, 2.2, 0);
-      g.add(floor, lWall, rWall, ribL, ribR, pipeL, pipeR);
+      const stripL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, segLen * 0.72), warningMat);
+      stripL.position.set(-trenchHalfW + 0.06, 6.2, 0);
+      const stripR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, segLen * 0.72), warningMat);
+      stripR.position.set(trenchHalfW - 0.06, 6.2, 0);
+
+      g.add(floor, lWall, rWall, lDeck, rDeck, deckBlockL, deckBlockR, ribL, ribR, pipeL, pipeR, stripL, stripR);
       g.position.z = -i * segLen;
       scene.add(g);
       segments.push({ group: g, z: -i * segLen });
     }
 
-    // Glowing Reactor Exhaust Core down trench horizon with orbital energy halo
+    // Glowing Reactor Exhaust Core down trench horizon with twin orbital energy rings
     const reactorSun = new THREE.Mesh(
       new THREE.SphereGeometry(4.4, 24, 18),
       new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
     );
     reactorSun.position.set(0, 4.2, -135);
     const reactorHalo = new THREE.Mesh(
-      new THREE.TorusGeometry(6.2, 0.35, 10, 32),
-      new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.72 })
+      new THREE.TorusGeometry(6.2, 0.35, 12, 36),
+      new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.78 })
     );
     reactorHalo.position.set(0, 4.2, -135);
-    scene.add(reactorSun, reactorHalo);
+    const reactorHalo2 = new THREE.Mesh(
+      new THREE.TorusGeometry(8.2, 0.18, 10, 36),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55 })
+    );
+    reactorHalo2.position.set(0, 4.2, -135);
+    scene.add(reactorSun, reactorHalo, reactorHalo2);
 
-    const metalTex = createBrushedMetalTexture('#cbd5e1', maxAnisotropy, 1, 1);
-    const fighter = buildStarfighter(metalTex);
+    const metalPbr = createMetalPBRTextures('#cbd5e1', maxAnisotropy, 1, 1);
+    const { group: fighter, plumes: fighterPlumes } = buildStarfighter(metalPbr);
     scene.add(fighter);
 
     const particles = createParticlePool(scene, 120);
 
     // Obstacles & Turrets pool (sculpted beveled/curved assemblies)
-    const pylonMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.38, metalness: 0.7 });
+    const pylonMat = new THREE.MeshStandardMaterial({
+      map: hullPbr.map,
+      normalMap: hullPbr.normalMap,
+      color: 0x475569,
+      roughness: 0.38,
+      metalness: 0.75,
+    });
     const turretMat = new THREE.MeshStandardMaterial({
       color: 0xf43f5e,
-      emissive: 0xbe123c,
-      emissiveIntensity: 0.85,
-      roughness: 0.25,
+      emissive: 0xe11d48,
+      emissiveIntensity: 1.15,
+      roughness: 0.22,
     });
     const coreMat = new THREE.MeshPhysicalMaterial({
       color: 0x38bdf8,
-      emissive: 0x0284c7,
-      emissiveIntensity: 0.95,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.25,
       roughness: 0.14,
-      clearcoat: 0.85,
+      clearcoat: 0.9,
     });
 
     const obstacles: TrenchObstacle[] = [];
@@ -354,7 +425,7 @@ export function NovaTrench3D({ phase, runId, touchControls, onGameOver }: NovaTr
       bolts.push({ mesh: m, x: 0, y: 0, z: 0, vz: -120, life: 0, active: false });
     }
 
-    const camera = new THREE.PerspectiveCamera(68, 1, 0.2, 175);
+    const camera = new THREE.PerspectiveCamera(68, 1, 0.2, 480);
     const handleResize = () => studio.resize(mountEl.clientWidth, mountEl.clientHeight, camera);
     handleResize();
     const ro = new ResizeObserver(handleResize);
@@ -429,17 +500,26 @@ export function NovaTrench3D({ phase, runId, touchControls, onGameOver }: NovaTr
     const camScratch = new THREE.Vector3();
 
     const stopLoop = studio.startLoop((dt, elapsed) => {
+      updateShaderTime(skyDome.material, elapsed);
+      reactorHalo.rotation.z = elapsed * 0.65;
+      reactorHalo2.rotation.z = -elapsed * 0.45;
+
+      for (const p of fighterPlumes) {
+        const s = 0.92 + Math.sin(elapsed * 42) * 0.14;
+        p.scale.set(1, 1, s);
+      }
+
       if (phaseRef.current === 'title') {
         fighter.position.set(Math.sin(elapsed) * 2.5, 2.8 + Math.cos(elapsed * 1.4) * 0.5, -5);
         fighter.rotation.set(0, 0, Math.sin(elapsed) * -0.25);
         camera.position.set(0, 4.2, 2.5);
         camera.lookAt(0, 2.6, -24);
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
       if (phaseRef.current !== 'playing') {
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
@@ -579,6 +659,7 @@ export function NovaTrench3D({ phase, runId, touchControls, onGameOver }: NovaTr
 
       camera.position.lerp(camScratch.set(px * 0.55, py * 0.65 + 2.2, 1.4), Math.min(1, dt * 8));
       camera.lookAt(px * 0.45, py * 0.8, -28);
+      skyDome.position.copy(camera.position);
 
       hudTimer += dt;
       if (hudTimer >= 0.08) {
@@ -586,7 +667,7 @@ export function NovaTrench3D({ phase, runId, touchControls, onGameOver }: NovaTr
         setHud({ score: Math.round(score), shield: Math.round(shield), sector, turretsDown });
       }
 
-      renderer.render(scene, camera);
+      studio.render(camera);
     });
 
     return () => {

@@ -37,6 +37,8 @@ import {
   STARTING_FEN,
 } from '../../games/grand-chess/engine';
 import { soundEngine } from '../../utils/audio';
+import { createWoodPBRTextures } from '../../utils/threeMaterials';
+import { createBeveledBox } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 import {
@@ -44,7 +46,7 @@ import {
   createChessMaterialPack,
   createCoordinateStripTexture,
   createSharedPieceGeometries,
-  createWoodTileTexture,
+  createWoodTilePBR,
 } from './grandChessAssets';
 
 interface GrandChessBoardProps {
@@ -690,10 +692,11 @@ export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: G
 
     const studio = createStudioScene(mount, {
       backgroundColor: 0x0b0e14,
-      fogColor: 0x0b0e14,
-      fogNear: 26,
-      fogFar: 60,
-      exposure: 1.0,
+      fogColor: 0x13161f,
+      fogExp2: 0.012,
+      exposure: 1.06,
+      envTheme: 'warm-parlor',
+      bloom: { strength: 0.22, radius: 0.35, threshold: 0.9 },
     });
     const { scene, renderer, maxAnisotropy } = studio;
     renderer.domElement.setAttribute('data-testid', 'grand-chess-canvas');
@@ -732,10 +735,10 @@ export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: G
     };
 
     // Studio Lighting
-    const hemi = new THREE.HemisphereLight(0xfff7ed, 0x1e293b, 0.72);
+    const hemi = new THREE.HemisphereLight(0xfff7ed, 0x1e293b, 0.78);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfff1dc, 1.55);
+    const keyLight = new THREE.DirectionalLight(0xfff1dc, 1.65);
     keyLight.position.set(7.5, 13.5, 8.5);
     if (!studio.isSoftwareGl) {
       keyLight.castShadow = true;
@@ -748,41 +751,85 @@ export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: G
     }
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.72);
+    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.78);
     rimLight.position.set(-9, 6, -8);
     scene.add(rimLight);
 
-    // Dark Slate Studio Table
+    // Warm Grandmaster Salon Hardwood Table & Parlor Felt Runner
+    const salonWoodPbr = createWoodPBRTextures('#3d2516', '#211209', maxAnisotropy, 6, 6);
     const tableMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(40, 40),
-      new THREE.MeshStandardMaterial({ color: 0x0e121a, roughness: 0.85, metalness: 0.1 })
+      new THREE.PlaneGeometry(46, 46),
+      new THREE.MeshStandardMaterial({
+        map: salonWoodPbr.map,
+        normalMap: salonWoodPbr.normalMap,
+        roughnessMap: salonWoodPbr.roughnessMap,
+        roughness: 0.62,
+        metalness: 0.06,
+      })
     );
     tableMesh.rotation.x = -Math.PI * 0.5;
     tableMesh.position.y = -0.35;
     tableMesh.receiveShadow = true;
     scene.add(tableMesh);
 
-    // Walnut & Brass Board Plinth
+    // Walnut & Brass Beveled Board Plinth + Corner Brackets + Side Felt Trays
     const mats = createChessMaterialPack();
-    const walnutFrameMat = new THREE.MeshStandardMaterial({
-      color: 0x3b2416,
-      roughness: 0.45,
-      metalness: 0.08,
+    const walnutPlinthPbr = createWoodPBRTextures('#4d2e1b', '#2c170c', maxAnisotropy, 2, 2);
+    const walnutFrameMat = new THREE.MeshPhysicalMaterial({
+      map: walnutPlinthPbr.map,
+      normalMap: walnutPlinthPbr.normalMap,
+      roughnessMap: walnutPlinthPbr.roughnessMap,
+      roughness: 0.36,
+      metalness: 0.06,
+      clearcoat: 0.5,
+      clearcoatRoughness: 0.22,
     });
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.48, 9.6), walnutFrameMat);
+    const plinth = new THREE.Mesh(createBeveledBox(9.7, 0.48, 9.7, 0.08, 2), walnutFrameMat);
     plinth.position.y = -0.1;
     plinth.receiveShadow = true;
     scene.add(plinth);
 
-    const brassTrim = new THREE.Mesh(new THREE.BoxGeometry(8.56, 0.29, 8.56), mats.brass);
+    const brassTrim = new THREE.Mesh(createBeveledBox(8.58, 0.29, 8.58, 0.04, 2), mats.brass);
     brassTrim.position.y = 0.01;
     scene.add(brassTrim);
 
-    // 64 Maple & Walnut Wood Squares
-    const lightTex = createWoodTileTexture(true, maxAnisotropy);
-    const darkTex = createWoodTileTexture(false, maxAnisotropy);
-    const lightSqMat = new THREE.MeshStandardMaterial({ map: lightTex, roughness: 0.44, metalness: 0.04 });
-    const darkSqMat = new THREE.MeshStandardMaterial({ map: darkTex, roughness: 0.46, metalness: 0.04 });
+    // Brass corner inlays & felt-lined capture trays beside board
+    const cornerGeo = createBeveledBox(0.55, 0.5, 0.55, 0.04, 1);
+    for (const [cx, cz] of [
+      [-4.65, -4.65],
+      [4.65, -4.65],
+      [-4.65, 4.65],
+      [4.65, 4.65],
+    ] as [number, number][]) {
+      const cb = new THREE.Mesh(cornerGeo, mats.brass);
+      cb.position.set(cx, -0.09, cz);
+      scene.add(cb);
+    }
+    for (const side of [-1, 1]) {
+      const trayRim = new THREE.Mesh(createBeveledBox(1.5, 0.16, 6.2, 0.05, 2), walnutFrameMat);
+      trayRim.position.set(side * 6.0, -0.27, 0);
+      const trayFelt = new THREE.Mesh(createBeveledBox(1.16, 0.06, 5.8, 0.02, 1), mats.felt);
+      trayFelt.position.set(side * 6.0, -0.2, 0);
+      scene.add(trayRim, trayFelt);
+    }
+
+    // 64 Maple & Walnut Wood Squares with grain relief normals
+    const lightPbr = createWoodTilePBR(true, maxAnisotropy);
+    const darkPbr = createWoodTilePBR(false, maxAnisotropy);
+    const lightTex = lightPbr.map as THREE.CanvasTexture;
+    const darkTex = darkPbr.map as THREE.CanvasTexture;
+    const lightSqMat = new THREE.MeshStandardMaterial({
+      map: lightTex,
+      normalMap: lightPbr.normalMap,
+      roughness: 0.38,
+      metalness: 0.04,
+    });
+    const darkSqMat = new THREE.MeshStandardMaterial({
+      map: darkTex,
+      normalMap: darkPbr.normalMap,
+      roughness: 0.4,
+      metalness: 0.04,
+    });
     const sqGeo = new THREE.BoxGeometry(SQ_SIZE, 0.16, SQ_SIZE);
 
     const squareMeshes: THREE.Mesh[] = [];
@@ -1022,7 +1069,7 @@ export function GrandChessBoard({ phase, runId, onGameOver, onRequestSignIn }: G
         }
       }
 
-      renderer.render(scene, camera);
+      studio.render(camera);
       return animating;
     });
 

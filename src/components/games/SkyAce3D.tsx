@@ -4,15 +4,20 @@ import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
 import {
   addThreePointLighting,
-  createBrushedMetalTexture,
+  createMetalPBRTextures,
   createParticlePool,
+  createRockPBRTextures,
   createSkyGradientDome,
+  PBRTextureSet,
 } from '../../utils/threeMaterials';
 import {
   addAtmosphericSkyElements,
   createAirfoilWingGeometry,
   createAnimatedWaterMaterial,
+  createConiferTreeGroup,
+  createMountainRing,
   createSculptedBoulderGeometry,
+  createThrusterPlume,
   updateShaderTime,
 } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
@@ -66,33 +71,39 @@ interface Bolt {
 function buildBiplaneModel(
   fuselageColor: number,
   wingColor: number,
-  metalTex: THREE.CanvasTexture
-): { group: THREE.Group; prop: THREE.Group } {
+  metalPbr: PBRTextureSet,
+  withBoostPlume = false
+): { group: THREE.Group; prop: THREE.Group; boostPlume?: THREE.Group } {
   const group = new THREE.Group();
 
   const bodyMat = new THREE.MeshPhysicalMaterial({
     color: fuselageColor,
-    map: metalTex,
-    roughness: 0.28,
-    metalness: 0.58,
-    clearcoat: 0.72,
+    map: metalPbr.map,
+    normalMap: metalPbr.normalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: metalPbr.roughnessMap,
+    roughness: 0.3,
+    metalness: 0.62,
+    clearcoat: 0.78,
     clearcoatRoughness: 0.14,
   });
   const wingMat = new THREE.MeshPhysicalMaterial({
     color: wingColor,
+    normalMap: metalPbr.normalMap,
+    normalScale: new THREE.Vector2(0.32, 0.32),
     roughness: 0.34,
-    metalness: 0.22,
-    clearcoat: 0.55,
+    metalness: 0.25,
+    clearcoat: 0.6,
   });
   const darkMetal = new THREE.MeshStandardMaterial({
     color: 0x1e293b,
-    roughness: 0.38,
-    metalness: 0.85,
+    roughness: 0.35,
+    metalness: 0.88,
   });
   const chromeMat = new THREE.MeshStandardMaterial({
     color: 0xe2e8f0,
-    roughness: 0.18,
-    metalness: 0.92,
+    roughness: 0.16,
+    metalness: 0.94,
   });
   const glassMat = new THREE.MeshPhysicalMaterial({
     color: 0x8ad8ff,
@@ -100,8 +111,9 @@ function buildBiplaneModel(
     metalness: 0.15,
     clearcoat: 1.0,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.82,
   });
+  const leatherMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.75 });
 
   // Sculpted tapered LatheGeometry fuselage from radial cowling to tailcone
   const fuseProfile = [
@@ -115,19 +127,27 @@ function buildBiplaneModel(
     new THREE.Vector2(0.08, 2.58),
     new THREE.Vector2(0.0, 2.66),
   ];
-  const fuseGeo = new THREE.LatheGeometry(fuseProfile, 22);
+  const fuseGeo = new THREE.LatheGeometry(fuseProfile, 24);
   fuseGeo.rotateX(Math.PI * 0.5);
   const fuselage = new THREE.Mesh(fuseGeo, bodyMat);
   fuselage.scale.set(0.92, 1.0, 1.0);
   fuselage.castShadow = true;
   group.add(fuselage);
 
-  // Radial engine cowling ring & 7 radial cylinders
-  const cowlRing = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.11, 10, 24), darkMetal);
+  // Dorsal racing stripe along upper fuselage
+  const stripe = new THREE.Mesh(
+    new THREE.BoxGeometry(0.2, 0.05, 2.4),
+    new THREE.MeshStandardMaterial({ color: wingColor, roughness: 0.3, metalness: 0.3 })
+  );
+  stripe.position.set(0, 0.53, -0.5);
+  group.add(stripe);
+
+  // Radial engine cowling ring & 7 radial cylinders + twin exhaust headers
+  const cowlRing = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.11, 12, 24), darkMetal);
   cowlRing.position.set(0, 0, -1.58);
   group.add(cowlRing);
 
-  const cylGeo = new THREE.CylinderGeometry(0.08, 0.09, 0.28, 8);
+  const cylGeo = new THREE.CylinderGeometry(0.08, 0.09, 0.28, 10);
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * Math.PI * 2;
     const cyl = new THREE.Mesh(cylGeo, chromeMat);
@@ -135,20 +155,32 @@ function buildBiplaneModel(
     cyl.rotation.z = a - Math.PI * 0.5;
     group.add(cyl);
   }
+  const exhaustGeo = new THREE.CylinderGeometry(0.045, 0.055, 0.95, 8);
+  exhaustGeo.rotateX(Math.PI * 0.5);
+  for (const side of [-1, 1]) {
+    const ex = new THREE.Mesh(exhaustGeo, darkMetal);
+    ex.position.set(side * 0.48, -0.14, -1.1);
+    group.add(ex);
+  }
 
-  // Sculpted open-cockpit rim + curved windscreen
-  const cockpitRim = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.055, 8, 20), darkMetal);
+  // Sculpted open-cockpit rim, aviator helmet, goggles & windscreen
+  const cockpitRim = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.055, 10, 22), leatherMat);
   cockpitRim.rotation.x = Math.PI * 0.5;
   cockpitRim.scale.set(0.9, 1.35, 1);
   cockpitRim.position.set(0, 0.5, 0.15);
-  group.add(cockpitRim);
-
-  const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.33, 16, 12), glassMat);
+  const pilotHead = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 12), leatherMat);
+  pilotHead.position.set(0, 0.64, 0.22);
+  const goggles = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.08, 0.14),
+    new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.45, roughness: 0.15 })
+  );
+  goggles.position.set(0, 0.67, 0.1);
+  const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.33, 18, 12), glassMat);
   canopy.scale.set(0.84, 0.7, 1.45);
   canopy.position.set(0, 0.52, 0.06);
-  group.add(canopy);
+  group.add(cockpitRim, pilotHead, goggles, canopy);
 
-  // Cambered airfoil upper & lower wings (rotated so span aligns along X, chord along Z)
+  // Cambered airfoil upper & lower wings
   const upperWingGeo = createAirfoilWingGeometry(5.9, 1.12, 0.78, 0.22, -0.22);
   upperWingGeo.rotateY(Math.PI * 0.5);
   const upperWing = new THREE.Mesh(upperWingGeo, wingMat);
@@ -163,15 +195,25 @@ function buildBiplaneModel(
   lowerWing.castShadow = true;
   group.add(lowerWing);
 
-  // Wingtip roundels & cabane/interplane N-struts
+  // Wingtip roundels + port/starboard navigation lights
   const roundelMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+  const centerStarMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.35 });
   const roundelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.04, 18);
+  const starDotGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.05, 16);
   for (const side of [-1, 1]) {
     const roundel = new THREE.Mesh(roundelGeo, roundelMat);
     roundel.position.set(side * 2.15, 0.87, -0.32);
-    group.add(roundel);
+    const starDot = new THREE.Mesh(starDotGeo, centerStarMat);
+    starDot.position.set(side * 2.15, 0.875, -0.32);
+    const navLight = new THREE.Mesh(
+      new THREE.SphereGeometry(0.08, 10, 8),
+      new THREE.MeshBasicMaterial({ color: side < 0 ? 0xef4444 : 0x22c55e })
+    );
+    navLight.position.set(side * 2.95, 0.92, -0.15);
+    group.add(roundel, starDot, navLight);
   }
 
+  // Interplane N-struts & diagonal tension bracing wires
   const strutGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.98, 8);
   const strutOffsets: [number, number][] = [
     [-1.72, -0.28],
@@ -184,9 +226,16 @@ function buildBiplaneModel(
     strut.position.set(sx, 0.26, sz);
     group.add(strut);
   }
+  const wireGeo = new THREE.CylinderGeometry(0.012, 0.012, 1.48, 6);
+  for (const side of [-1, 1]) {
+    const w = new THREE.Mesh(wireGeo, chromeMat);
+    w.position.set(side * 1.15, 0.26, -0.3);
+    w.rotation.z = side * 0.84;
+    group.add(w);
+  }
 
   // Fixed landing gear V-struts + spatted wheels
-  const wheelGeo = new THREE.TorusGeometry(0.22, 0.08, 10, 18);
+  const wheelGeo = new THREE.TorusGeometry(0.22, 0.08, 12, 20);
   wheelGeo.rotateY(Math.PI * 0.5);
   const legGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.72, 8);
   for (const side of [-1, 1]) {
@@ -232,12 +281,19 @@ function buildBiplaneModel(
     group.add(gun);
   }
 
-  // Sculpted 3-blade twisted propeller
+  // Sculpted 3-blade twisted propeller + translucent spin blur disc
   const prop = new THREE.Group();
   prop.position.set(0, 0, -1.84);
-  const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.44, 16), chromeMat);
+  const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.44, 18), chromeMat);
   spinner.rotation.x = -Math.PI / 2;
   prop.add(spinner);
+
+  const blurDisc = new THREE.Mesh(
+    new THREE.CircleGeometry(0.92, 24),
+    new THREE.MeshBasicMaterial({ color: 0xfef3c7, transparent: true, opacity: 0.14, side: THREE.DoubleSide })
+  );
+  blurDisc.position.z = -0.02;
+  prop.add(blurDisc);
 
   const bladeShape = new THREE.Shape();
   bladeShape.moveTo(0, 0.08);
@@ -262,7 +318,15 @@ function buildBiplaneModel(
   }
   group.add(prop);
 
-  return { group, prop };
+  let boostPlume: THREE.Group | undefined;
+  if (withBoostPlume) {
+    boostPlume = createThrusterPlume(0x38bdf8, 0xfef08a, 0.2, 1.35);
+    boostPlume.position.set(0, 0, 2.75);
+    boostPlume.visible = false;
+    group.add(boostPlume);
+  }
+
+  return { group, prop, boostPlume };
 }
 
 export function SkyAce3D({ phase, runId, touchControls, onGameOver }: SkyAce3DProps) {
@@ -291,76 +355,98 @@ export function SkyAce3D({ phase, runId, touchControls, onGameOver }: SkyAce3DPr
 
     const studio = createStudioScene(mountEl, {
       backgroundColor: 0x0b223d,
-      fogColor: 0x8cc3e6,
-      fogNear: 60,
-      fogFar: 265,
-      exposure: 1.12,
+      fogColor: 0x99cbe8,
+      fogExp2: 0.0038,
+      exposure: 1.14,
+      envTheme: 'coastal',
+      bloom: { strength: 0.34, radius: 0.42, threshold: 0.86 },
     });
-    const { scene, renderer, isSoftwareGl, maxAnisotropy } = studio;
+    const { scene, isSoftwareGl, maxAnisotropy } = studio;
 
-    const skyDome = createSkyGradientDome('#0c2a4d', '#549bd6', '#f4c997');
+    const skyDome = createSkyGradientDome('#0c2d54', '#58a3db', '#f5cca0', {
+      sunDir: [-0.46, 0.35, -0.82],
+      sunColor: 0xfff3d4,
+      cloudDensity: 0.72,
+      starDensity: 0,
+    });
     scene.add(skyDome);
     addAtmosphericSkyElements(scene, {
-      sunPos: [-90, 68, -170],
-      cloudCount: 12,
-      cloudRadius: 175,
-      cloudY: 42,
+      sunPos: [-95, 68, -175],
+      cloudCount: 10,
+      cloudRadius: 178,
+      cloudY: 46,
     });
 
     const rig = addThreePointLighting(scene, {
       keyColor: 0xffe4b8,
-      keyIntensity: 2.5,
+      keyIntensity: 2.55,
       keyPos: [40, 58, 25],
-      hemiSky: 0xaad8ff,
+      hemiSky: 0xb4deff,
       hemiGround: 0x164e63,
-      hemiIntensity: 0.72,
+      hemiIntensity: 0.75,
       rimColor: 0x38bdf8,
-      rimIntensity: 0.9,
+      rimIntensity: 0.92,
       shadowBounds: 56,
       castShadow: !isSoftwareGl,
     });
 
-    const metalTex = createBrushedMetalTexture('#d8dee9', maxAnisotropy, 2, 2);
+    const metalPbr = createMetalPBRTextures('#dde3ec', maxAnisotropy, 2, 2);
+    const rockPbr = createRockPBRTextures([96, 105, 118], [58, 96, 62], maxAnisotropy, 3, 3);
 
-    // Animated ocean shader surface
-    const oceanGeo = new THREE.PlaneGeometry(540, 540, 68, 68);
+    // Animated Fresnel & sea-foam ocean surface
+    const oceanGeo = new THREE.PlaneGeometry(580, 580, 76, 76);
     oceanGeo.rotateX(-Math.PI / 2);
     const oceanMat = createAnimatedWaterMaterial({
-      color: 0x0a5885,
-      emissive: 0x04233b,
-      waveAmp: 0.34,
+      color: 0x0a5b8a,
+      emissive: 0x052842,
+      waveAmp: 0.36,
       waveFreq: 0.11,
+      foamColor: 0xe6f7ff,
+      skyReflectColor: 0x7dd3fc,
     });
     const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
     oceanMesh.position.y = 0;
     oceanMesh.receiveShadow = true;
     scene.add(oceanMesh);
 
-    // Sculpted geological basalt sea stacks + shoreline surf rings + moss caps
+    // Panoramic distant coastal mountain horizon ring
+    const distantPeaks = createMountainRing({
+      innerRadius: 168,
+      outerRadius: 270,
+      height: 36,
+      seed: 4.2,
+      baseColor: 0x334e68,
+      midColor: 0x56738e,
+      peakColor: 0xe2e8f0,
+      snowLine: 0.68,
+    });
+    scene.add(distantPeaks);
+
+    // High-detail sculpted geological basalt sea stacks with mossy crowns + shoreline surf rings + pine crowns
     const stackCount = 44;
-    const stackGeo = createSculptedBoulderGeometry(6.6, 2, 11, {
+    const stackGeo = createSculptedBoulderGeometry(6.6, 3, 11, {
       flattenBottom: true,
-      squashY: 2.4,
-      crag: 0.34,
+      squashY: 2.35,
+      crag: 0.32,
+      baseColor: 0x94a3b8,
+      topColor: 0x65a30d,
+      creviceColor: 0x334155,
     });
     const stackMat = new THREE.MeshStandardMaterial({
-      color: 0x45505e,
-      roughness: 0.86,
+      map: rockPbr.map,
+      normalMap: rockPbr.normalMap,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughnessMap: rockPbr.roughnessMap,
+      vertexColors: true,
+      roughness: 0.85,
       metalness: 0.08,
     });
     const stacks = new THREE.InstancedMesh(stackGeo, stackMat, stackCount);
     stacks.receiveShadow = true;
     stacks.castShadow = !isSoftwareGl;
 
-    const foamRingGeo = new THREE.RingGeometry(5.6, 7.2, 24);
-    foamRingGeo.rotateX(-Math.PI * 0.5);
-    const foamRingMat = new THREE.MeshBasicMaterial({
-      color: 0xe0f2fe,
-      transparent: true,
-      opacity: 0.38,
-      side: THREE.DoubleSide,
-    });
-    const foamRings = new THREE.InstancedMesh(foamRingGeo, foamRingMat, stackCount);
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b321d, roughness: 0.9 });
+    const pineMat = new THREE.MeshStandardMaterial({ color: 0x165b36, roughness: 0.78 });
 
     const dummy = new THREE.Object3D();
     const stackData: { x: number; z: number; rx: number; h: number }[] = [];
@@ -377,20 +463,50 @@ export function SkyAce3D({ phase, runId, touchControls, onGameOver }: SkyAce3DPr
       dummy.updateMatrix();
       stacks.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(sx, 0.16, sz);
-      dummy.rotation.set(0, (i * 0.5) % Math.PI, 0);
-      dummy.scale.set(scaleXZ * 1.12, 1, scaleXZ * 1.12);
-      dummy.updateMatrix();
-      foamRings.setMatrixAt(i, dummy.matrix);
-
       stackData.push({ x: sx, z: sz, rx: 5.5 * scaleXZ, h: 24 * scaleY });
+
+      // Crown selected sea stacks with coastal pines for scenic scale
+      if (i % 4 === 0) {
+        const tree = createConiferTreeGroup({
+          trunkMat,
+          foliageMat: pineMat,
+          scale: 0.55 * scaleXZ,
+        });
+        tree.position.set(sx, 18.2 * scaleY, sz);
+        scene.add(tree);
+      }
     }
     stacks.instanceMatrix.needsUpdate = true;
-    foamRings.instanceMatrix.needsUpdate = true;
-    scene.add(stacks, foamRings);
+    scene.add(stacks);
+
+    // Scenic coastal lighthouse spire on landmark outer stack
+    const lhGroup = new THREE.Group();
+    lhGroup.position.set(-48, 8.5, -52);
+    const lhBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.1, 1.85, 11.5, 18),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 })
+    );
+    lhBody.position.y = 5.75;
+    const lhBand = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.38, 1.56, 2.8, 18),
+      new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 })
+    );
+    lhBand.position.y = 6.2;
+    const lhLamp = new THREE.Mesh(
+      new THREE.SphereGeometry(0.95, 14, 12),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    lhLamp.position.y = 12.1;
+    const lhRoof = new THREE.Mesh(
+      new THREE.ConeGeometry(1.35, 1.6, 18),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.65 })
+    );
+    lhRoof.position.y = 13.4;
+    lhGroup.add(lhBody, lhBand, lhLamp, lhRoof);
+    scene.add(lhGroup);
 
     // Player aircraft
-    const playerModel = buildBiplaneModel(0xe2e8f0, 0xdc2626, metalTex);
+    const playerModel = buildBiplaneModel(0xe2e8f0, 0xdc2626, metalPbr, true);
     scene.add(playerModel.group);
 
     const particles = createParticlePool(scene, 140);
@@ -398,7 +514,7 @@ export function SkyAce3D({ phase, runId, touchControls, onGameOver }: SkyAce3DPr
     // Bandits pool (8 max)
     const bandits: Bandit[] = [];
     for (let i = 0; i < 8; i++) {
-      const bm = buildBiplaneModel(0x475569, 0xf59e0b, metalTex);
+      const bm = buildBiplaneModel(0x475569, 0xf59e0b, metalPbr);
       bm.group.visible = false;
       scene.add(bm.group);
       bandits.push({
@@ -420,20 +536,20 @@ export function SkyAce3D({ phase, runId, touchControls, onGameOver }: SkyAce3DPr
 
     // Golden/Cyan sky rings pool (6 rings)
     const rings: SkyRing[] = [];
-    const ringOuterGeo = new THREE.TorusGeometry(3.4, 0.24, 10, 28);
-    const ringInnerGeo = new THREE.TorusGeometry(2.85, 0.08, 8, 24);
+    const ringOuterGeo = new THREE.TorusGeometry(3.4, 0.24, 12, 32);
+    const ringInnerGeo = new THREE.TorusGeometry(2.85, 0.08, 10, 28);
     const ringOuterMat = new THREE.MeshStandardMaterial({
       color: 0xf59e0b,
-      roughness: 0.25,
-      metalness: 0.85,
+      roughness: 0.22,
+      metalness: 0.88,
       emissive: 0xd97706,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0.45,
     });
     const ringInnerMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
-      emissive: 0x0284c7,
-      emissiveIntensity: 0.8,
-      roughness: 0.2,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.15,
+      roughness: 0.18,
     });
     for (let i = 0; i < 6; i++) {
       const g = new THREE.Group();
@@ -446,7 +562,7 @@ export function SkyAce3D({ phase, runId, touchControls, onGameOver }: SkyAce3DPr
 
     // Bolts pool (36 projectiles)
     const bolts: Bolt[] = [];
-    const playerBoltGeo = new THREE.SphereGeometry(0.24, 8, 8);
+    const playerBoltGeo = new THREE.SphereGeometry(0.24, 10, 8);
     playerBoltGeo.scale(0.8, 0.8, 3.2);
     const playerBoltMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
     const enemyBoltMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
@@ -468,7 +584,7 @@ export function SkyAce3D({ phase, runId, touchControls, onGameOver }: SkyAce3DPr
       });
     }
 
-    const camera = new THREE.PerspectiveCamera(62, 1, 0.4, 380);
+    const camera = new THREE.PerspectiveCamera(62, 1, 0.4, 560);
     const handleResize = () => studio.resize(mountEl.clientWidth, mountEl.clientHeight, camera);
     handleResize();
     const ro = new ResizeObserver(handleResize);
@@ -640,6 +756,7 @@ export function SkyAce3D({ phase, runId, touchControls, onGameOver }: SkyAce3DPr
 
     const stopLoop = studio.startLoop((dt, elapsed) => {
       updateShaderTime(oceanMat, elapsed);
+      updateShaderTime(skyDome.material, elapsed);
 
       if (phaseRef.current === 'title') {
         const a = elapsed * 0.35;
@@ -649,12 +766,12 @@ export function SkyAce3D({ phase, runId, touchControls, onGameOver }: SkyAce3DPr
         camera.position.set(Math.cos(a - 0.35) * 44, 24, Math.sin(a - 0.35) * 44);
         camera.lookAt(playerModel.group.position);
         skyDome.position.copy(camera.position);
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
       if (phaseRef.current !== 'playing') {
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
@@ -679,6 +796,12 @@ export function SkyAce3D({ phase, runId, touchControls, onGameOver }: SkyAce3DPr
         boost = Math.min(100, boost + dt * 11);
       }
       speed += (targetSpeed - speed) * Math.min(1, dt * 4);
+      if (playerModel.boostPlume) {
+        playerModel.boostPlume.visible = wantsBoost;
+        if (wantsBoost) {
+          playerModel.boostPlume.scale.setScalar(0.95 + Math.sin(elapsed * 42) * 0.16);
+        }
+      }
 
       yaw += turnInput * 1.65 * dt;
       pitch = THREE.MathUtils.clamp(pitch + pitchInput * 1.25 * dt - pitch * 0.65 * dt, -0.58, 0.58);
@@ -917,7 +1040,7 @@ export function SkyAce3D({ phase, runId, touchControls, onGameOver }: SkyAce3DPr
         finishRun(kills >= 12, `Wave ${wave} · ${kills} bandit aircraft downed`);
       }
 
-      renderer.render(scene, camera);
+      studio.render(camera);
     });
 
     return () => {

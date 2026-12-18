@@ -21,6 +21,11 @@ import {
 } from '../../games/apex-circuit/engine';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
+import {
+  createMountainRing,
+  createSculptedBoulderGeometry,
+  updateShaderTime,
+} from '../../utils/threePrimitives';
 import { createContactShadowTexture, createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 import {
@@ -264,6 +269,8 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onGa
       fogNear: 245,
       fogFar: 690,
       exposure: 0.94,
+      envTheme: 'coastal',
+      bloom: { strength: 0.28, radius: 0.36, threshold: 0.92 },
     });
     const { scene, renderer, maxAnisotropy } = studio;
 
@@ -330,6 +337,20 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onGa
     );
     scene.add(terrain);
 
+    // Distant 360° Alpine Horizon Range fading smoothly into coastal atmospheric fog
+    scene.add(
+      createMountainRing({
+        innerRadius: 340,
+        outerRadius: 680,
+        height: 92,
+        seed: 5.4,
+        baseColor: 0x2f5348,
+        midColor: 0x5c7285,
+        peakColor: 0xf1f5f9,
+        snowLine: 0.56,
+      })
+    );
+
     // Silky-Smooth 576-Sample 3D Elevated Track Ribbons (Gravel -> Green Apron -> FIA Kerbs -> Racing Tarmac)
     const gravelTex = createGravelTextures(maxAnisotropy);
     const gravelRibbon = new THREE.Mesh(
@@ -372,10 +393,12 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onGa
       new THREE.MeshStandardMaterial({
         color: 0xffffff,
         map: asphaltTex.map,
+        normalMap: asphaltTex.normalMap,
+        normalScale: new THREE.Vector2(0.55, 0.55),
         bumpMap: asphaltTex.bumpMap,
         bumpScale: 0.05,
         roughnessMap: asphaltTex.roughnessMap,
-        roughness: 0.82,
+        roughness: 0.8,
         metalness: 0.06,
       })
     );
@@ -831,9 +854,16 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onGa
     broadCrownMesh.computeBoundingSphere();
     scene.add(allTrunks, cypressTier1, cypressTier2, broadCrownMesh);
 
-    // Smooth Rounded Coastal Granite Boulders Seated on Terrain around Lagoon
-    const boulderGeo = new THREE.SphereGeometry(1.6, 12, 8);
-    const boulderMat = new THREE.MeshStandardMaterial({ color: 0x7c8594, roughness: 0.88 });
+    // Sculpted Coastal Granite Boulders Seated on Terrain around Lagoon
+    const boulderGeo = createSculptedBoulderGeometry(1.6, 3, 29, {
+      flattenBottom: true,
+      squashY: 0.72,
+      crag: 0.28,
+      baseColor: 0x7c8594,
+      topColor: 0x4f7852,
+      creviceColor: 0x3b424d,
+    });
+    const boulderMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 });
     const boulders = new THREE.InstancedMesh(boulderGeo, boulderMat, 28);
     for (let b = 0; b < 28; b++) {
       const ang = (b / 28) * Math.PI * 2;
@@ -842,7 +872,7 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onGa
       const bwz = lakeWorldZ + Math.sin(ang) * dist * 0.72;
       _dummy.position.set(bwx, Math.max(0.1, groundHeightAt(bwx, bwz)) + 0.35, bwz);
       _dummy.rotation.set(b * 0.4, b * 0.9, 0);
-      _dummy.scale.set(1.1 + (b % 3) * 0.4, 0.55 + (b % 2) * 0.25, 0.9 + ((b + 1) % 3) * 0.35);
+      _dummy.scale.set(1.1 + (b % 3) * 0.4, 0.65 + (b % 2) * 0.25, 0.9 + ((b + 1) % 3) * 0.35);
       _dummy.updateMatrix();
       boulders.setMatrixAt(b, _dummy.matrix);
     }
@@ -1059,9 +1089,7 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onGa
       heli.mainRotor.rotation.y = elapsed * 24;
       heli.tailRotor.rotation.x = elapsed * 32;
       cloudGroup.rotation.y = elapsed * 0.008;
-      if (lakeWaterMat.userData.shader) {
-        lakeWaterMat.userData.shader.uniforms.uTime.value = elapsed;
-      }
+      updateShaderTime(lakeWaterMat, elapsed);
 
       // Sync player 3D car & wheels smoothly with track elevation & slope pitch
       const px = toWorldX(s.car.x);
@@ -1201,7 +1229,7 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onGa
       sun.position.set(px + sunDir.x * 110, playerElev + sunDir.y * 110, pz + sunDir.z * 110);
       sun.target.position.set(px, playerElev, pz);
 
-      renderer.render(scene, camera);
+      studio.render(camera);
 
       // Update lightweight DOM HUD & Smooth Circuit Map
       if (posRef.current) posRef.current.textContent = `P${s.position}/${s.totalRacers}`;

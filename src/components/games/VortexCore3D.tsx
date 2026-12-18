@@ -4,11 +4,16 @@ import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
 import {
   addThreePointLighting,
-  createGridTileTexture,
   createParticlePool,
   createSkyGradientDome,
+  createTechPanelPBRTextures,
 } from '../../utils/threeMaterials';
-import { createAirfoilWingGeometry, createBeveledBox } from '../../utils/threePrimitives';
+import {
+  createAirfoilWingGeometry,
+  createBeveledBox,
+  createThrusterPlume,
+  updateShaderTime,
+} from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../GameShell';
 
@@ -53,54 +58,63 @@ export function VortexCore3D({ phase, runId, touchControls, onGameOver }: Vortex
     const studio = createStudioScene(mountEl, {
       backgroundColor: 0x050814,
       fogColor: 0x060b1c,
-      fogNear: 18,
-      fogFar: 92,
+      fogExp2: 0.013,
       exposure: 1.2,
+      envTheme: 'neon',
+      bloom: { strength: 0.48, radius: 0.5, threshold: 0.8 },
     });
-    const { scene, renderer, maxAnisotropy } = studio;
+    const { scene, maxAnisotropy } = studio;
 
-    scene.add(createSkyGradientDome('#050814', '#0b1530', '#162447'));
+    const skyDome = createSkyGradientDome('#050814', '#0b1530', '#162447', {
+      starDensity: 0.85,
+      nebulaColor: 0x1d4ed8,
+    });
+    scene.add(skyDome);
+
     addThreePointLighting(scene, {
       keyColor: 0x67e8f9,
-      keyIntensity: 2.0,
+      keyIntensity: 2.1,
       keyPos: [6, 12, 18],
       hemiSky: 0x38bdf8,
       hemiGround: 0x1e1b4b,
-      hemiIntensity: 0.7,
+      hemiIntensity: 0.72,
       rimColor: 0xf43f5e,
-      rimIntensity: 0.9,
+      rimIntensity: 0.95,
       castShadow: false,
     });
 
     const tunnelRadius = 5.4;
     const segLen = 6.0;
     const ringCount = 18;
-    const wallTex = createGridTileTexture('#0d1629', '#1f2d4d', '#06b6d4', maxAnisotropy, 12, 2);
+    const wallPbr = createTechPanelPBRTextures('#0f1a33', '#06b6d4', maxAnisotropy, 12, 3);
 
-    // Smooth 32-segment reactor bore + structural rib rings & longitudinal conduit rails
+    // Smooth 32-segment PBR reactor bore + structural rib rings & longitudinal conduit rails
     const cylGeo = new THREE.CylinderGeometry(tunnelRadius, tunnelRadius, segLen, 32, 1, true);
     cylGeo.rotateX(Math.PI / 2);
     const cylMat = new THREE.MeshStandardMaterial({
-      map: wallTex,
-      roughness: 0.32,
-      metalness: 0.7,
+      map: wallPbr.map,
+      normalMap: wallPbr.normalMap,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughnessMap: wallPbr.roughnessMap,
+      roughness: 0.34,
+      metalness: 0.78,
       side: THREE.BackSide,
     });
     const archGeo = new THREE.TorusGeometry(tunnelRadius - 0.14, 0.16, 10, 32);
     const archMat = new THREE.MeshStandardMaterial({
       color: 0x1e293b,
       emissive: 0x0891b2,
-      emissiveIntensity: 0.55,
-      roughness: 0.25,
-      metalness: 0.82,
+      emissiveIntensity: 0.85,
+      roughness: 0.22,
+      metalness: 0.85,
     });
     const railGeo = new THREE.CylinderGeometry(0.09, 0.09, segLen, 8);
     railGeo.rotateX(Math.PI * 0.5);
     const railMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x0284c7,
-      emissiveIntensity: 0.75,
-      roughness: 0.25,
+      emissiveIntensity: 1.25,
+      roughness: 0.2,
     });
 
     const rings: { group: THREE.Group; z: number }[] = [];
@@ -110,8 +124,8 @@ export function VortexCore3D({ phase, runId, touchControls, onGameOver }: Vortex
       const arch = new THREE.Mesh(archGeo, archMat);
       arch.position.z = segLen * 0.5;
       g.add(shell, arch);
-      for (let k = 0; k < 4; k++) {
-        const ra = (k / 4) * Math.PI * 2 + Math.PI * 0.25;
+      for (let k = 0; k < 6; k++) {
+        const ra = (k / 6) * Math.PI * 2 + Math.PI * 0.166;
         const rail = new THREE.Mesh(railGeo, railMat);
         rail.position.set(Math.cos(ra) * (tunnelRadius - 0.14), Math.sin(ra) * (tunnelRadius - 0.14), 0);
         g.add(rail);
@@ -127,29 +141,33 @@ export function VortexCore3D({ phase, runId, touchControls, onGameOver }: Vortex
       new THREE.MeshStandardMaterial({
         color: 0x22d3ee,
         emissive: 0x06b6d4,
-        emissiveIntensity: 1.25,
-        roughness: 0.18,
+        emissiveIntensity: 1.8,
+        roughness: 0.16,
         metalness: 0.82,
       })
     );
     coreBeacon.position.set(0, 0, -96);
     scene.add(coreBeacon);
 
-    // Sculpted LatheGeometry & Airfoil Hover Pod
+    // Sculpted LatheGeometry & Airfoil Hover Pod with volumetric thruster plumes
     const pod = new THREE.Group();
+    const podPbr = createTechPanelPBRTextures('#e2e8f0', '#06b6d4', maxAnisotropy, 2, 2);
     const hullMat = new THREE.MeshPhysicalMaterial({
       color: 0xf1f5f9,
-      roughness: 0.22,
-      metalness: 0.72,
-      clearcoat: 0.85,
+      map: podPbr.map,
+      normalMap: podPbr.normalMap,
+      roughnessMap: podPbr.roughnessMap,
+      roughness: 0.2,
+      metalness: 0.76,
+      clearcoat: 0.9,
     });
     const accentMat = new THREE.MeshStandardMaterial({
-      color: 0x06b6d4,
-      emissive: 0x0891b2,
-      emissiveIntensity: 0.9,
-      roughness: 0.18,
+      color: 0x22d3ee,
+      emissive: 0x06b6d4,
+      emissiveIntensity: 1.4,
+      roughness: 0.16,
     });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.36, metalness: 0.85 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.34, metalness: 0.86 });
 
     const podPts = [
       new THREE.Vector2(0.01, 1.05),
@@ -202,6 +220,7 @@ export function VortexCore3D({ phase, runId, touchControls, onGameOver }: Vortex
     const nozzleGeo = new THREE.LatheGeometry(nozzlePts, 14);
     nozzleGeo.rotateX(Math.PI * 0.5);
 
+    const plumes: THREE.Group[] = [];
     for (const side of [-1, 1]) {
       const fin = new THREE.Mesh(finGeo, accentMat);
       fin.position.set(side * 0.88, 0.18, 0.52);
@@ -210,7 +229,11 @@ export function VortexCore3D({ phase, runId, touchControls, onGameOver }: Vortex
       thruster.position.set(side * 0.36, 0, 0.88);
       const glowRing = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.025, 8, 16), accentMat);
       glowRing.position.set(side * 0.36, 0, 1.15);
-      pod.add(fin, thruster, glowRing);
+      const plume = createThrusterPlume(0x22d3ee, 0xffffff, 0.13, 0.95);
+      plume.rotation.y = Math.PI;
+      plume.position.set(side * 0.36, 0, 1.16);
+      plumes.push(plume);
+      pod.add(fin, thruster, glowRing, plume);
     }
     scene.add(pod);
 
@@ -219,21 +242,21 @@ export function VortexCore3D({ phase, runId, touchControls, onGameOver }: Vortex
     const barMat = new THREE.MeshStandardMaterial({
       color: 0xf43f5e,
       emissive: 0xe11d48,
-      emissiveIntensity: 0.9,
-      roughness: 0.22,
+      emissiveIntensity: 1.5,
+      roughness: 0.2,
       metalness: 0.55,
     });
     const orbMat = new THREE.MeshPhysicalMaterial({
       color: 0x34d399,
       emissive: 0x10b981,
-      emissiveIntensity: 0.95,
+      emissiveIntensity: 1.45,
       roughness: 0.12,
       clearcoat: 1.0,
     });
     const boostMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x0284c7,
-      emissiveIntensity: 1.0,
+      emissiveIntensity: 1.45,
       roughness: 0.2,
     });
 
@@ -292,7 +315,7 @@ export function VortexCore3D({ phase, runId, touchControls, onGameOver }: Vortex
       obstacles.push(ob);
     }
 
-    const camera = new THREE.PerspectiveCamera(72, 1, 0.2, 150);
+    const camera = new THREE.PerspectiveCamera(72, 1, 0.2, 480);
     const handleResize = () => studio.resize(mountEl.clientWidth, mountEl.clientHeight, camera);
     handleResize();
     const ro = new ResizeObserver(handleResize);
@@ -386,8 +409,12 @@ export function VortexCore3D({ phase, runId, touchControls, onGameOver }: Vortex
     const camScratch = new THREE.Vector3();
 
     const stopLoop = studio.startLoop((dt, elapsed) => {
+      updateShaderTime(skyDome.material, elapsed);
       coreBeacon.rotation.x = elapsed * 0.7;
       coreBeacon.rotation.y = elapsed * 1.1;
+      for (const p of plumes) {
+        p.scale.set(1, 1, 0.85 + Math.sin(elapsed * 38) * 0.2);
+      }
 
       if (phaseRef.current === 'title') {
         const idleAngle = -Math.PI / 2 + Math.sin(elapsed * 0.8) * 0.6;
@@ -396,12 +423,12 @@ export function VortexCore3D({ phase, runId, touchControls, onGameOver }: Vortex
         pod.rotation.set(0, 0, idleAngle + Math.PI / 2);
         camera.position.set(0, 0, 2.2);
         camera.lookAt(0, 0, -25);
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
       if (phaseRef.current !== 'playing') {
-        renderer.render(scene, camera);
+        studio.render(camera);
         return;
       }
 
@@ -510,7 +537,7 @@ export function VortexCore3D({ phase, runId, touchControls, onGameOver }: Vortex
         });
       }
 
-      renderer.render(scene, camera);
+      studio.render(camera);
     });
 
     return () => {
