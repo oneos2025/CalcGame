@@ -535,10 +535,10 @@ export function StudioHubView({
                   Featured · {featuredModule.category} · {featuredModule.seats}
                 </p>
                 <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-slate-900 dark:text-white leading-[1.1] [text-wrap:balance] mb-4">
-                  Twenty-four interactive modules, shared rooms, and local 2-seat labs.
+                  Twenty-seven interactive modules, shared rooms, and local 2-seat labs.
                 </h1>
                 <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-[54ch] mb-6">
-                  Collaborate in online Grand Board and Four-Line rooms, open Local 2-Seat sessions in Table, Links, and Lane modules, compare Benchmark Pairs across all 24 units, or connect a USB controller.
+                  Collaborate in online Grand Board and Four-Line rooms, open Local 2-Seat sessions in Table, Links, and Lane modules, compare Benchmark Pairs across all 27 units, or connect a USB controller.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-3">
@@ -716,19 +716,19 @@ export function StudioHubView({
               })}
             </div>
 
-            {/* Unlockable Studio Accent Themes */}
+            {/* Unlockable Studio Accent Themes & 3D Cabinet Finishes */}
             <div className="rounded-xl bg-white border border-slate-200 dark:bg-[#131822] dark:border-white/10 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
                   <Palette className="w-4 h-4 studio-accent-text" aria-hidden="true" />
-                  <span>Studio Accent Themes</span>
+                  <span>Studio Themes &amp; Cabinet Finishes</span>
                 </div>
                 <span className="text-xs text-slate-500 dark:text-slate-400">
-                  Earn points from sessions &amp; daily briefs to unlock new accent palettes
+                  Earn points from sessions to unlock accents and 3D wood &amp; metal cabinet finishes
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 {STUDIO_THEMES.map((theme) => {
                   const unlocked = isThemeUnlocked(theme.id, progression.xp);
                   const active = progression.selectedThemeId === theme.id;
@@ -747,16 +747,26 @@ export function StudioHubView({
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className="w-4 h-4 rounded-full shrink-0 border border-black/15"
-                          style={{ backgroundColor: theme.accentHex }}
-                        />
+                        <span className="relative flex w-5 h-5 shrink-0">
+                          <span
+                            className="w-5 h-5 rounded-full border border-black/20"
+                            style={{ backgroundColor: theme.cabinetFinish.woodBaseHex }}
+                          />
+                          <span
+                            className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-white dark:border-[#131822]"
+                            style={{ backgroundColor: theme.accentHex }}
+                          />
+                        </span>
                         <div className="min-w-0">
                           <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
                             {theme.name}
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                            {unlocked ? (active ? 'Equipped' : 'Unlocked') : `${theme.unlockPoints} pts`}
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                            {unlocked
+                              ? active
+                                ? `Equipped · ${theme.cabinetFinish.label}`
+                                : theme.cabinetFinish.label
+                              : `${theme.unlockPoints.toLocaleString()} pts`}
                           </div>
                         </div>
                       </div>
@@ -826,7 +836,7 @@ export function StudioHubView({
                   Rooms Directory
                 </h2>
                 <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-                  Open a live room for Grand Board or Four-Line, launch a Benchmark Pair on any of the 24 modules, or run Local 2-Seat mode.
+                  Open a live room for Grand Board or Four-Line, launch a Benchmark Pair on any of the 27 modules, or run Local 2-Seat mode.
                 </p>
               </div>
 
@@ -957,7 +967,7 @@ export function StudioHubView({
                       Sign in for Live Shared Rooms &amp; Benchmark Pairs
                     </p>
                     <p className="text-xs text-slate-600 dark:text-slate-400 max-w-md mb-4">
-                      Open Grand Board or Four-Line rooms with invite links, or pair benchmarks across all 24 modules. Local 2-Seat works offline anytime.
+                      Open Grand Board or Four-Line rooms with invite links, or pair benchmarks across all 27 modules. Local 2-Seat works offline anytime.
                     </p>
                     <button
                       type="button"

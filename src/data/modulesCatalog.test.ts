@@ -6,8 +6,8 @@ import { MODULES_CATALOG } from './modulesCatalog';
 
 const VECTOR_PLATE_MODULES = new Set(['cube-cascade', 'marble-labyrinth']);
 
-test('all 24 modules in catalog have either a real local artwork file or a bespoke SVG cover scene', () => {
-  assert.equal(MODULES_CATALOG.length, 24);
+test('all 27 modules in catalog have either a real local artwork file or a bespoke SVG cover scene', () => {
+  assert.equal(MODULES_CATALOG.length, 27);
   for (const mod of MODULES_CATALOG) {
     if (mod.image) {
       const diskPath = path.join(process.cwd(), mod.image.replace(/^\//, ''));

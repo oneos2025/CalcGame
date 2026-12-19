@@ -6,7 +6,6 @@ import {
   createMetalPBRTextures,
   createParticlePool,
   createSkyGradientDome,
-  createTechPanelPBRTextures,
 } from '../../utils/threeMaterials';
 import { createBeveledBox, updateShaderTime } from '../../utils/threePrimitives';
 import { createRoundedBoxShape, createStudioScene } from '../../utils/threeSetup';
@@ -21,18 +20,80 @@ interface HexaStack3DProps {
 type CellVec = [number, number, number];
 
 const SHAPES: { cells: CellVec[]; color: number }[] = [
-  { cells: [[0, 0, 0], [1, 0, 0], [0, 0, 1]], color: 0xf59e0b },
-  { cells: [[0, 0, 0], [1, 0, 0], [2, 0, 0]], color: 0x06b6d4 },
-  { cells: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], color: 0x10b981 },
-  { cells: [[0, 0, 0], [1, 0, 0], [0, 0, 1], [1, 0, 1]], color: 0xec4899 },
-  { cells: [[0, 0, 0], [1, 0, 0], [1, 0, 1], [2, 0, 1]], color: 0x8b5cf6 },
-  { cells: [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1]], color: 0x3b82f6 },
-  { cells: [[0, 0, 0]], color: 0xfbbf24 },
+  { cells: [[0, 0, 0], [1, 0, 0], [0, 0, 1]], color: 0xd97706 },
+  { cells: [[0, 0, 0], [1, 0, 0], [2, 0, 0]], color: 0x0891b2 },
+  { cells: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], color: 0x059669 },
+  { cells: [[0, 0, 0], [1, 0, 0], [0, 0, 1], [1, 0, 1]], color: 0xdb2777 },
+  { cells: [[0, 0, 0], [1, 0, 0], [1, 0, 1], [2, 0, 1]], color: 0x7c3aed },
+  { cells: [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1]], color: 0x2563eb },
+  { cells: [[0, 0, 0]], color: 0xeab308 },
 ];
 
 const GRID_W = 4;
 const GRID_D = 4;
 const GRID_H = 10;
+
+function createObservatoryDeckTexture(anisotropy: number): THREE.CanvasTexture {
+  const size = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(size * 0.5, size * 0.5, 40, size * 0.5, size * 0.5, size * 0.52);
+  grad.addColorStop(0, '#131b2c');
+  grad.addColorStop(0.55, '#0b101b');
+  grad.addColorStop(1, '#05080f');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle architectural polar ticks around center
+  ctx.save();
+  ctx.translate(size * 0.5, size * 0.5);
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+  ctx.lineWidth = 1.5;
+  for (const r of [140, 230, 325, 420]) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * 140, Math.sin(a) * 140);
+    ctx.lineTo(Math.cos(a) * (i % 6 === 0 ? 440 : 170), Math.sin(a) * (i % 6 === 0 ? 440 : 170));
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+
+function createWellGridTexture(anisotropy: number): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#0f1623';
+  ctx.fillRect(0, 0, size, size);
+  const cell = size / GRID_W;
+  for (let x = 0; x < GRID_W; x++) {
+    for (let y = 0; y < GRID_D; y++) {
+      ctx.fillStyle = (x + y) % 2 === 0 ? '#162032' : '#111927';
+      ctx.fillRect(x * cell + 6, y * cell + 6, cell - 12, cell - 12);
+      ctx.strokeStyle = 'rgba(212, 164, 56, 0.32)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(x * cell + 6, y * cell + 6, cell - 12, cell - 12);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
 
 export function HexaStack3D({ phase, runId, onSessionEnd }: HexaStack3DProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -61,50 +122,57 @@ export function HexaStack3D({ phase, runId, onSessionEnd }: HexaStack3DProps) {
     if (!mountEl) return;
 
     const studio = createStudioScene(mountEl, {
-      backgroundColor: 0x0a0e17,
-      fogColor: 0x0d1526,
-      fogExp2: 0.015,
-      exposure: 1.18,
-      envTheme: 'neon',
-      bloom: { strength: 0.36, radius: 0.42, threshold: 0.85 },
+      backgroundColor: 0x070a12,
+      fogColor: 0x090e1a,
+      fogExp2: 0.017,
+      exposure: 1.16,
+      envTheme: 'studio',
+      bloom: { strength: 0.34, radius: 0.42, threshold: 0.85 },
     });
     const { scene, isSoftwareGl, maxAnisotropy } = studio;
 
-    const skyDome = createSkyGradientDome('#060a14', '#101b33', '#1c2a46', {
-      starDensity: 0.45,
+    const skyDome = createSkyGradientDome('#050811', '#0c1527', '#141e33', {
+      starDensity: 0.35,
       cloudDensity: 0,
     });
     scene.add(skyDome);
     addThreePointLighting(scene, {
       keyColor: 0xfff1d6,
-      keyIntensity: 2.45,
+      keyIntensity: 2.05,
       keyPos: [10, 18, 10],
       hemiSky: 0x93c5fd,
-      hemiGround: 0x1e293b,
-      hemiIntensity: 0.78,
+      hemiGround: 0x0f172a,
+      hemiIntensity: 0.68,
       rimColor: 0x38bdf8,
-      rimIntensity: 0.92,
+      rimIntensity: 0.9,
       shadowBounds: 12,
       castShadow: !isSoftwareGl,
     });
 
-    const techPbr = createTechPanelPBRTextures('#131b2c', '#38bdf8', maxAnisotropy, 4, 4);
-    const floorTechPbr = createTechPanelPBRTextures('#0f1624', '#0ea5e9', maxAnisotropy, 10, 10);
+    const deckTex = createObservatoryDeckTexture(maxAnisotropy);
+    const wellGridTex = createWellGridTexture(maxAnisotropy);
     const metalPbr = createMetalPBRTextures('#2a364a', maxAnisotropy, 2, 2);
 
     const wellBase = new THREE.Mesh(
-      createBeveledBox(GRID_W + 0.52, 0.36, GRID_D + 0.52, 0.08, 2),
+      createBeveledBox(GRID_W + 0.44, 0.36, GRID_D + 0.44, 0.08, 2),
       new THREE.MeshStandardMaterial({
-        map: techPbr.map,
-        normalMap: techPbr.normalMap,
-        roughnessMap: techPbr.roughnessMap,
-        roughness: 0.42,
-        metalness: 0.44,
+        color: 0x161f30,
+        roughness: 0.56,
+        metalness: 0.42,
       })
     );
     wellBase.position.set(0, -0.18, 0);
     wellBase.receiveShadow = true;
     scene.add(wellBase);
+
+    const gridTop = new THREE.Mesh(
+      new THREE.PlaneGeometry(GRID_W + 0.06, GRID_D + 0.06),
+      new THREE.MeshStandardMaterial({ map: wellGridTex, roughness: 0.52, metalness: 0.18 })
+    );
+    gridTop.rotation.x = -Math.PI * 0.5;
+    gridTop.position.y = 0.01;
+    gridTop.receiveShadow = true;
+    scene.add(gridTop);
 
     const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a438, roughness: 0.24, metalness: 0.9 });
     const darkMetalMat = new THREE.MeshStandardMaterial({
@@ -112,7 +180,7 @@ export function HexaStack3D({ phase, runId, onSessionEnd }: HexaStack3DProps) {
       normalMap: metalPbr.normalMap,
       roughnessMap: metalPbr.roughnessMap,
       color: 0x1e293b,
-      roughness: 0.42,
+      roughness: 0.46,
       metalness: 0.68,
     });
     const plinthTrim = new THREE.Mesh(
@@ -123,15 +191,13 @@ export function HexaStack3D({ phase, runId, onSessionEnd }: HexaStack3DProps) {
     plinthTrim.receiveShadow = true;
     scene.add(plinthTrim);
 
-    // Reactor Chamber Floor Deck, Glowing Containment Rings & Diagnostic Pylons
+    // Calm Matte Observatory Floor Deck & Subtle Inlaid Architectural Rings
     const labDeck = new THREE.Mesh(
       new THREE.CylinderGeometry(24, 25, 0.4, 48),
       new THREE.MeshStandardMaterial({
-        map: floorTechPbr.map,
-        normalMap: floorTechPbr.normalMap,
-        roughnessMap: floorTechPbr.roughnessMap,
-        roughness: 0.56,
-        metalness: 0.42,
+        map: deckTex,
+        roughness: 0.84,
+        metalness: 0.16,
       })
     );
     labDeck.position.y = -0.68;
@@ -139,43 +205,53 @@ export function HexaStack3D({ phase, runId, onSessionEnd }: HexaStack3DProps) {
     scene.add(labDeck);
 
     const floorRingMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0284c7,
-      emissiveIntensity: 1.2,
+      color: 0x475569,
+      roughness: 0.36,
+      metalness: 0.78,
     });
-    for (const rr of [4.2, 7.6, 12.2]) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.06, 8, 48), floorRingMat);
+    const floorAmberRingMat = new THREE.MeshStandardMaterial({
+      color: 0xd4a438,
+      emissive: 0xb45309,
+      emissiveIntensity: 0.4,
+      roughness: 0.3,
+      metalness: 0.82,
+    });
+    for (const [rr, isAmber] of [[4.2, true], [7.6, false], [12.2, false]] as const) {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(rr, 0.045, 8, 56),
+        isAmber ? floorAmberRingMat : floorRingMat
+      );
       ring.rotation.x = Math.PI * 0.5;
-      ring.position.y = -0.45;
+      ring.position.y = -0.46;
       scene.add(ring);
     }
 
     const pylonMat = new THREE.MeshStandardMaterial({
-      map: techPbr.map,
-      normalMap: techPbr.normalMap,
-      roughness: 0.45,
-      metalness: 0.6,
+      color: 0x161f30,
+      roughness: 0.58,
+      metalness: 0.55,
     });
     const beaconMat = new THREE.MeshStandardMaterial({
-      color: 0xfbbf24,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 1.35,
+      color: 0xd4a438,
+      emissive: 0xb45309,
+      emissiveIntensity: 0.9,
     });
     for (let pi = 0; pi < 6; pi++) {
       const ang = (pi / 6) * Math.PI * 2 + 0.35;
       const dist = 19.5;
       const pxPos = Math.cos(ang) * dist;
       const pzPos = Math.sin(ang) * dist;
-      const pylon = new THREE.Mesh(createBeveledBox(1.8, 7.5, 1.8, 0.16, 2), pylonMat);
-      pylon.position.set(pxPos, 3.2, pzPos);
-      const beacon = new THREE.Mesh(createBeveledBox(1.9, 0.36, 1.9, 0.06, 1), beaconMat);
-      beacon.position.set(pxPos, 6.4, pzPos);
+      const pylon = new THREE.Mesh(createBeveledBox(1.5, 7.2, 1.5, 0.14, 2), pylonMat);
+      pylon.position.set(pxPos, 3.0, pzPos);
+      const beacon = new THREE.Mesh(createBeveledBox(1.62, 0.24, 1.62, 0.05, 1), beaconMat);
+      beacon.position.set(pxPos, 6.2, pzPos);
       scene.add(pylon, beacon);
     }
 
-    // Brass corner containment pillars with stepped collars & turned Lathe finials
+    // Brass corner containment pillars with stepped collars, height ticks & turned finials
     const postGeo = new THREE.CylinderGeometry(0.065, 0.075, GRID_H, 14);
     const collarGeo = new THREE.CylinderGeometry(0.11, 0.13, 0.16, 14);
+    const tickMat = new THREE.MeshBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.35 });
     const finialPts = [
       new THREE.Vector2(0.02, 0),
       new THREE.Vector2(0.14, 0.04),
@@ -197,6 +273,19 @@ export function HexaStack3D({ phase, runId, onSessionEnd }: HexaStack3DProps) {
         topFinial.position.set(pxPos, GRID_H + 0.05, pzPos);
         scene.add(post, baseCollar, topFinial);
       }
+    }
+    // Subtle height measurement rings at y = 2, 4, 6, 8
+    const halfRail = GRID_W * 0.5 + 0.16;
+    for (const hy of [2, 4, 6, 8]) {
+      const hPts = [
+        new THREE.Vector3(-halfRail, hy, -halfRail),
+        new THREE.Vector3(halfRail, hy, -halfRail),
+        new THREE.Vector3(halfRail, hy, halfRail),
+        new THREE.Vector3(-halfRail, hy, halfRail),
+        new THREE.Vector3(-halfRail, hy, -halfRail),
+      ];
+      const hLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(hPts), tickMat);
+      scene.add(hLine);
     }
 
     // Extruded beveled top containment collar frame
@@ -306,13 +395,14 @@ export function HexaStack3D({ phase, runId, onSessionEnd }: HexaStack3DProps) {
       let ghostY = py;
       while (canPlace(pieceCells, px, ghostY - 1, pz)) ghostY--;
 
+      ghostMat.color.setHex(pieceColor);
       const pMat = new THREE.MeshPhysicalMaterial({
         color: pieceColor,
-        roughness: 0.16,
-        metalness: 0.3,
-        clearcoat: 0.9,
+        roughness: 0.18,
+        metalness: 0.24,
+        clearcoat: 0.85,
         emissive: pieceColor,
-        emissiveIntensity: 0.22,
+        emissiveIntensity: 0.18,
       });
       const coreMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb });
 

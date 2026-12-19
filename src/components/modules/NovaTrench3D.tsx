@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { soundEngine } from '../../utils/audio';
-import { getGamepadInput } from '../../utils/gamepad';
+import { getGamepadInput, triggerGamepadRumble } from '../../utils/gamepad';
 import {
   addThreePointLighting,
   createMetalPBRTextures,
   createParticlePool,
   createSkyGradientDome,
-  createTechPanelPBRTextures,
   PBRTextureSet,
 } from '../../utils/threeMaterials';
 import {
@@ -46,14 +45,79 @@ interface LaserBolt {
   active: boolean;
 }
 
-function buildStarfighter(metalPbr: PBRTextureSet): { group: THREE.Group; plumes: THREE.Group[] } {
+function createHullPlateTexture(anisotropy: number): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  // Matte battleship-titanium hull armor base
+  ctx.fillStyle = '#161e2e';
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle tonal armor plate grid
+  const cols = 4;
+  const rows = 4;
+  const cw = size / cols;
+  const ch = size / rows;
+  const shades = ['#182133', '#151d2c', '#1b2538', '#141c2a'];
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      ctx.fillStyle = shades[(r * 3 + c * 5) % shades.length];
+      ctx.fillRect(c * cw + 3, r * ch + 3, cw - 6, ch - 6);
+
+      // Subtle machined top/left bevel highlight
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.08)';
+      ctx.fillRect(c * cw + 3, r * ch + 3, cw - 6, 2);
+      ctx.fillRect(c * cw + 3, r * ch + 3, 2, ch - 6);
+
+      // Recessed seam groove
+      ctx.strokeStyle = 'rgba(5, 8, 16, 0.85)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(c * cw + 1.5, r * ch + 1.5, cw - 3, ch - 3);
+
+      // Corner rivets
+      ctx.fillStyle = 'rgba(100, 116, 139, 0.35)';
+      for (const [rx, ry] of [
+        [10, 10],
+        [cw - 10, 10],
+        [10, ch - 10],
+        [cw - 10, ch - 10],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(c * cw + rx, r * ch + ry, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // Occasional recessed dark cooling louver slats
+  ctx.fillStyle = '#090d16';
+  for (let sy = 0; sy < 4; sy++) {
+    ctx.fillRect(cw + 22, ch + 28 + sy * 16, cw - 44, 7);
+    ctx.fillRect(cw * 3 + 22, ch * 3 + 28 + sy * 16, cw - 44, 7);
+  }
+
+  // Sparse muted slate stencil line (no loud orange/red stripes)
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
+  ctx.fillRect(cw * 0.15, ch * 2 + 18, cw * 0.7, 5);
+  ctx.fillRect(cw * 2.15, 18, cw * 0.7, 5);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1.5, 1.5);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+
+function buildStarfighter(_metalPbr: PBRTextureSet): { group: THREE.Group; plumes: THREE.Group[] } {
   const g = new THREE.Group();
   const bodyMat = new THREE.MeshPhysicalMaterial({
-    color: 0xe2e8f0,
-    map: metalPbr.map,
-    normalMap: metalPbr.normalMap,
-    normalScale: new THREE.Vector2(0.55, 0.55),
-    roughnessMap: metalPbr.roughnessMap,
+    color: 0xdbeafe,
     roughness: 0.24,
     metalness: 0.72,
     clearcoat: 0.85,
@@ -141,8 +205,8 @@ function buildStarfighter(metalPbr: PBRTextureSet): { group: THREE.Group; plumes
 
     const nozzle = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.045, 10, 18), darkMat);
     nozzle.position.set(s * 0.32, 0.02, 1.18);
-    const plume = createThrusterPlume(0x38bdf8, 0xe0f2fe, 0.17, 1.35);
-    plume.position.set(s * 0.32, 0.02, 1.24);
+    const plume = createThrusterPlume(0x38bdf8, 0xe0f2fe, 0.19, 1.55);
+    plume.position.set(s * 0.32, 0.02, 1.44);
     plumes.push(plume);
     g.add(intake, tipPod, tipGlow, nozzle, plume);
   }
@@ -189,8 +253,8 @@ export function NovaTrench3D({ phase, runId, touchControls, onSessionEnd }: Nova
       hemiSky: 0x38bdf8,
       hemiGround: 0x1e1b4b,
       hemiIntensity: 0.78,
-      rimColor: 0xf97316,
-      rimIntensity: 0.98,
+      rimColor: 0x38bdf8,
+      rimIntensity: 0.68,
       castShadow: false,
     });
 
@@ -199,28 +263,29 @@ export function NovaTrench3D({ phase, runId, touchControls, onSessionEnd }: Nova
     const segLen = 9.0;
     const segCount = 16;
 
-    const hullPbr = createTechPanelPBRTextures('#172133', '#f97316', maxAnisotropy, 4, 4);
+    const hullTex = createHullPlateTexture(maxAnisotropy);
     const trenchMat = new THREE.MeshStandardMaterial({
-      map: hullPbr.map,
-      normalMap: hullPbr.normalMap,
-      normalScale: new THREE.Vector2(0.85, 0.85),
-      roughnessMap: hullPbr.roughnessMap,
-      roughness: 0.45,
-      metalness: 0.65,
+      map: hullTex,
+      roughness: 0.76,
+      metalness: 0.34,
     });
     const ribMat = new THREE.MeshStandardMaterial({
-      normalMap: hullPbr.normalMap,
-      color: 0x334155,
-      roughness: 0.36,
-      metalness: 0.82,
+      color: 0x263248,
+      roughness: 0.62,
+      metalness: 0.48,
     });
     const conduitMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x0ea5e9,
-      emissiveIntensity: 1.25,
-      roughness: 0.2,
+      emissiveIntensity: 0.92,
+      roughness: 0.24,
     });
-    const warningMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+    const warningMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.68,
+      roughness: 0.34,
+    });
 
     // Shared curved wall buttress rib geometry (ExtrudeGeometry)
     const ribShape = new THREE.Shape();
@@ -239,7 +304,7 @@ export function NovaTrench3D({ phase, runId, touchControls, onSessionEnd }: Nova
       bevelSegments: 2,
     });
     ribGeo.translate(0, 0, -0.275);
-    const conduitGeo = new THREE.CylinderGeometry(0.11, 0.11, segLen, 10);
+    const conduitGeo = new THREE.CylinderGeometry(0.055, 0.055, segLen, 10);
     conduitGeo.rotateX(Math.PI * 0.5);
 
     const segments: { group: THREE.Group; z: number }[] = [];
@@ -274,10 +339,10 @@ export function NovaTrench3D({ phase, runId, touchControls, onSessionEnd }: Nova
       pipeL.position.set(-trenchHalfW + 0.15, 2.2, 0);
       const pipeR = new THREE.Mesh(conduitGeo, conduitMat);
       pipeR.position.set(trenchHalfW - 0.15, 2.2, 0);
-      const stripL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, segLen * 0.72), warningMat);
-      stripL.position.set(-trenchHalfW + 0.06, 6.2, 0);
-      const stripR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, segLen * 0.72), warningMat);
-      stripR.position.set(trenchHalfW - 0.06, 6.2, 0);
+      const stripL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, segLen * 0.68), warningMat);
+      stripL.position.set(-trenchHalfW + 0.05, 6.2, 0);
+      const stripR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, segLen * 0.68), warningMat);
+      stripR.position.set(trenchHalfW - 0.05, 6.2, 0);
 
       g.add(floor, lWall, rWall, lDeck, rDeck, deckBlockL, deckBlockR, ribL, ribR, pipeL, pipeR, stripL, stripR);
       g.position.z = -i * segLen;
@@ -285,43 +350,47 @@ export function NovaTrench3D({ phase, runId, touchControls, onSessionEnd }: Nova
       segments.push({ group: g, z: -i * segLen });
     }
 
-    // Glowing Reactor Exhaust Core down trench horizon with twin orbital energy rings
+    // Layered reactor exhaust horizon beacon with twin orbital rings
     const reactorSun = new THREE.Mesh(
-      new THREE.SphereGeometry(4.4, 24, 18),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+      new THREE.SphereGeometry(4.0, 24, 18),
+      new THREE.MeshBasicMaterial({ color: 0x7dd3fc })
     );
     reactorSun.position.set(0, 4.2, -135);
     const reactorHalo = new THREE.Mesh(
-      new THREE.TorusGeometry(6.2, 0.35, 12, 36),
-      new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.78 })
+      new THREE.TorusGeometry(6.1, 0.24, 12, 42),
+      new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.7 })
     );
     reactorHalo.position.set(0, 4.2, -135);
     const reactorHalo2 = new THREE.Mesh(
-      new THREE.TorusGeometry(8.2, 0.18, 10, 36),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55 })
+      new THREE.TorusGeometry(8.1, 0.12, 10, 48),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 })
     );
     reactorHalo2.position.set(0, 4.2, -135);
     scene.add(reactorSun, reactorHalo, reactorHalo2);
 
-    const metalPbr = createMetalPBRTextures('#cbd5e1', maxAnisotropy, 1, 1);
-    const { group: fighter, plumes: fighterPlumes } = buildStarfighter(metalPbr);
+    const fighterPbr = createMetalPBRTextures('#cbd5e1', maxAnisotropy, 1, 1);
+    const { group: fighter, plumes: fighterPlumes } = buildStarfighter(fighterPbr);
     scene.add(fighter);
 
     const particles = createParticlePool(scene, 120);
 
-    // Obstacles & Turrets pool (sculpted beveled/curved assemblies)
+    // Obstacles & Turrets pool (sculpted matte armored assemblies)
     const pylonMat = new THREE.MeshStandardMaterial({
-      map: hullPbr.map,
-      normalMap: hullPbr.normalMap,
+      map: hullTex,
       color: 0x475569,
-      roughness: 0.38,
-      metalness: 0.75,
+      roughness: 0.72,
+      metalness: 0.42,
+    });
+    const gunmetalMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.44,
+      metalness: 0.78,
     });
     const turretMat = new THREE.MeshStandardMaterial({
       color: 0xf43f5e,
       emissive: 0xe11d48,
-      emissiveIntensity: 1.15,
-      roughness: 0.22,
+      emissiveIntensity: 0.95,
+      roughness: 0.24,
     });
     const coreMat = new THREE.MeshPhysicalMaterial({
       color: 0x38bdf8,
@@ -343,10 +412,10 @@ export function NovaTrench3D({ phase, runId, touchControls, onSessionEnd }: Nova
         ob.x = (Math.random() - 0.5) * (trenchHalfW * 1.4);
         ob.y = 1.6 + Math.random() * 3.8;
         ob.hp = 1;
-        const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.68, 0), coreMat);
+        const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.66, 0), coreMat);
         m.position.set(ob.x, ob.y, 0);
         const ring = new THREE.Mesh(
-          new THREE.TorusGeometry(0.95, 0.06, 8, 22),
+          new THREE.TorusGeometry(0.95, 0.05, 8, 24),
           new THREE.MeshBasicMaterial({ color: 0x7dd3fc })
         );
         ring.position.set(ob.x, ob.y, 0);
@@ -356,18 +425,25 @@ export function NovaTrench3D({ phase, runId, touchControls, onSessionEnd }: Nova
         ob.x = (Math.random() - 0.5) * (trenchHalfW * 1.4);
         ob.y = 1.4;
         ob.hp = 2;
-        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.25, 1.35, 14), pylonMat);
-        base.position.set(ob.x, 0.68, 0);
-        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.76, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), turretMat);
-        dome.position.set(ob.x, 1.35, 0);
-        const barrelGeo = new THREE.CylinderGeometry(0.08, 0.09, 1.25, 8);
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.96, 1.3, 1.25, 10), gunmetalMat);
+        base.position.set(ob.x, 0.62, 0);
+        const collar = new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.07, 8, 20), pylonMat);
+        collar.rotation.x = Math.PI * 0.5;
+        collar.position.set(ob.x, 1.26, 0);
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.76, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), gunmetalMat);
+        dome.position.set(ob.x, 1.28, 0);
+        const lensRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.05, 8, 18), turretMat);
+        lensRing.position.set(ob.x, 1.56, 0.68);
+        const lensCore = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), turretMat);
+        lensCore.position.set(ob.x, 1.56, 0.65);
+        const barrelGeo = new THREE.CylinderGeometry(0.07, 0.095, 1.55, 10);
         barrelGeo.rotateX(Math.PI * 0.5);
-        for (const sx of [-0.26, 0.26]) {
+        for (const sx of [-0.34, 0.34]) {
           const bMesh = new THREE.Mesh(barrelGeo, pylonMat);
-          bMesh.position.set(ob.x + sx, 1.58, 0.62);
+          bMesh.position.set(ob.x + sx, 1.54, 0.85);
           ob.group.add(bMesh);
         }
-        ob.group.add(base, dome);
+        ob.group.add(base, collar, dome, lensRing, lensCore);
       } else if (roll < 0.74) {
         ob.kind = 'pylon';
         ob.x = (Math.random() - 0.5) * (trenchHalfW * 1.35);
@@ -574,6 +650,7 @@ export function NovaTrench3D({ phase, runId, touchControls, onSessionEnd }: Nova
           }
         }
         soundEngine.play('shoot');
+        triggerGamepadRumble('light');
       }
 
       // Advance segments
@@ -613,6 +690,7 @@ export function NovaTrench3D({ phase, runId, touchControls, onSessionEnd }: Nova
               turretsDown++;
               score += 240;
               soundEngine.play('collect');
+              triggerGamepadRumble('hit');
               for (let k = 0; k < 10; k++) {
                 particles.spawn(ob.x, ob.y, oz, (Math.random() - 0.5) * 12, 4 + Math.random() * 6, (Math.random() - 0.5) * 12, 0xf97316, 1.0, 0.45);
               }
@@ -635,6 +713,7 @@ export function NovaTrench3D({ phase, runId, touchControls, onSessionEnd }: Nova
             shield = Math.min(100, shield + 20);
             score += 200;
             soundEngine.play('collect');
+            triggerGamepadRumble('light');
           }
         } else if (invuln <= 0 && rollTimer <= 0) {
           const hitX = ob.kind === 'crossbar' ? true : Math.abs(px - ob.x) < 1.85;
@@ -649,6 +728,7 @@ export function NovaTrench3D({ phase, runId, touchControls, onSessionEnd }: Nova
             shield = Math.max(0, shield - 26);
             invuln = 0.85;
             soundEngine.play('hit');
+            triggerGamepadRumble('damage');
             particles.spawn(px, py, -5, (Math.random() - 0.5) * 10, 4, 4, 0xf43f5e, 1.2, 0.45);
             if (shield <= 0) finishRun();
           }

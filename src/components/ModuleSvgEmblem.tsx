@@ -258,5 +258,37 @@ export function ModuleSvgEmblem({ moduleId, className = 'w-14 h-14' }: ModuleSvg
           <path d="M32 16L42 44L32 38L22 44L32 16Z" fill="#F97316" stroke="#F8FAFC" strokeWidth="2" strokeLinejoin="round" />
         </svg>
       );
+    case 'solaris-table':
+      return (
+        <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+          <rect x="13" y="8" width="38" height="48" rx="8" fill="#1E1510" stroke="#D4A34A" strokeWidth="3" />
+          <circle cx="26" cy="24" r="6" fill="#F59E0B" stroke="#FEF3C7" strokeWidth="2" />
+          <circle cx="38" cy="24" r="6" fill="#38BDF8" stroke="#E0F2FE" strokeWidth="2" />
+          <circle cx="32" cy="34" r="4" fill="#F8FAFC" />
+          <path d="M19 46L29 50M45 46L35 50" stroke="#F59E0B" strokeWidth="4" strokeLinecap="round" />
+        </svg>
+      );
+    case 'strata-breaker':
+      return (
+        <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+          <rect x="10" y="14" width="13" height="8" rx="2" fill="#38BDF8" />
+          <rect x="25.5" y="14" width="13" height="8" rx="2" fill="#F59E0B" />
+          <rect x="41" y="14" width="13" height="8" rx="2" fill="#34D399" />
+          <rect x="16" y="25" width="14" height="8" rx="2" fill="#94A3B8" />
+          <rect x="34" y="25" width="14" height="8" rx="2" fill="#60A5FA" />
+          <circle cx="32" cy="40" r="4.5" fill="#F8FAFC" stroke="#38BDF8" strokeWidth="2" />
+          <rect x="18" y="49" width="28" height="6" rx="3" fill="#CBD5E1" stroke="#38BDF8" strokeWidth="1.5" />
+        </svg>
+      );
+    case 'aether-relay':
+      return (
+        <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+          <path d="M10 38H32V16H54" stroke="#34D399" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M26 44L38 32" stroke="#D4A34A" strokeWidth="5" strokeLinecap="round" />
+          <path d="M26 22L38 10" stroke="#D4A34A" strokeWidth="5" strokeLinecap="round" />
+          <circle cx="10" cy="38" r="4.5" fill="#F59E0B" />
+          <polygon points="54,10 59,16 54,22 49,16" fill="#38BDF8" stroke="#E0F2FE" strokeWidth="1.5" />
+        </svg>
+      );
   }
 }

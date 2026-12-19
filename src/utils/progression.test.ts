@@ -70,4 +70,16 @@ describe('Progression, Daily Brief & Studio Accent Themes', () => {
     assert.ok(nextDay.nextState.unlockedMilestoneIds.includes('first-run'));
     assert.ok(nextDay.nextState.xp > day1.nextState.xp);
   });
+
+  it('defines 8 sorted unlockable themes with 3D cabinet finish palettes', () => {
+    assert.equal(STUDIO_THEMES.length, 8);
+    for (let i = 1; i < STUDIO_THEMES.length; i++) {
+      assert.ok(STUDIO_THEMES[i].unlockPoints > STUDIO_THEMES[i - 1].unlockPoints);
+    }
+    for (const theme of STUDIO_THEMES) {
+      assert.ok(theme.cabinetFinish.label.length > 0);
+      assert.match(theme.cabinetFinish.woodBaseHex, /^#[0-9a-f]{6}$/i);
+      assert.match(theme.cabinetFinish.woodStreakHex, /^#[0-9a-f]{6}$/i);
+    }
+  });
 });

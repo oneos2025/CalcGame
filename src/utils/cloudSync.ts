@@ -58,6 +58,9 @@ const ALL_MODULE_IDS: ModuleId[] = [
   'cube-cascade',
   'marble-labyrinth',
   'star-trench',
+  'solaris-table',
+  'strata-breaker',
+  'aether-relay',
 ];
 
 export function sanitizeOperatorName(user: User | null): string {

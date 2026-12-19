@@ -49,7 +49,10 @@ service cloud.firestore {
         'mech-arena',
         'cube-cascade',
         'marble-labyrinth',
-        'star-trench'
+        'star-trench',
+        'solaris-table',
+        'strata-breaker',
+        'aether-relay'
       ];
     }
 
@@ -510,14 +513,16 @@ service cloud.firestore {
         'prism-pop', 'serpent', 'word-vault', 'pulse-dash', 'grand-chess',
         'sky-ace', 'dune-rally', 'tunnel-rush-3d', 'tank-bastion', 'voxel-tower',
         'golf-links', 'billiards-club', 'bowling-alley', 'alpine-slalom', 'harbor-patrol',
-        'mech-arena', 'cube-cascade', 'marble-labyrinth', 'star-trench'
+        'mech-arena', 'cube-cascade', 'marble-labyrinth', 'star-trench',
+        'solaris-table', 'strata-breaker', 'aether-relay'
       ])
       && data.records.keys().hasOnly([
         'iron-orbit', 'cinder-leap', 'tilesmith', 'four-line', 'apex-circuit',
         'prism-pop', 'serpent', 'word-vault', 'pulse-dash', 'grand-chess',
         'sky-ace', 'dune-rally', 'tunnel-rush-3d', 'tank-bastion', 'voxel-tower',
         'golf-links', 'billiards-club', 'bowling-alley', 'alpine-slalom', 'harbor-patrol',
-        'mech-arena', 'cube-cascade', 'marble-labyrinth', 'star-trench'
+        'mech-arena', 'cube-cascade', 'marble-labyrinth', 'star-trench',
+        'solaris-table', 'strata-breaker', 'aether-relay'
       ])
       && isValidGameRecord(data.records['iron-orbit'])
       && isValidGameRecord(data.records['cinder-leap'])
@@ -543,6 +548,9 @@ service cloud.firestore {
       && isValidGameRecord(data.records['cube-cascade'])
       && isValidGameRecord(data.records['marble-labyrinth'])
       && isValidGameRecord(data.records['star-trench'])
+      && isValidGameRecord(data.records['solaris-table'])
+      && isValidGameRecord(data.records['strata-breaker'])
+      && isValidGameRecord(data.records['aether-relay'])
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }

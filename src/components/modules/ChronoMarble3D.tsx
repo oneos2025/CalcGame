@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
+import { getCabinetFinish, loadProgression, subscribeProgression } from '../../utils/progression';
 import {
   addThreePointLighting,
   createMetalPBRTextures,
@@ -12,6 +13,100 @@ import {
 import { createBeveledBox, updateShaderTime } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../ModuleShell';
+
+function createMarquetryBoardTexture(
+  anisotropy: number,
+  woodBaseHex: string,
+  woodStreakHex: string
+): THREE.CanvasTexture {
+  const size = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  // Warm satin wood base gradient
+  const g = ctx.createRadialGradient(size * 0.5, size * 0.5, 60, size * 0.5, size * 0.5, size * 0.72);
+  g.addColorStop(0, woodBaseHex);
+  g.addColorStop(1, woodStreakHex);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+
+  // Fine organic wood grain streaks
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 240, 210, 0.06)';
+  ctx.lineWidth = 2;
+  for (let y = 0; y < size; y += 6) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    for (let x = 0; x <= size; x += 64) {
+      const wave = Math.sin(x * 0.008 + y * 0.03) * 4;
+      ctx.lineTo(x, y + wave);
+    }
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(15, 8, 4, 0.14)';
+  ctx.lineWidth = 1.5;
+  for (let y = 3; y < size; y += 11) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    for (let x = 0; x <= size; x += 64) {
+      const wave = Math.cos(x * 0.01 + y * 0.02) * 3;
+      ctx.lineTo(x, y + wave);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Subtle inlaid maple diamond marquetry compass rose at center
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = 'rgba(244, 214, 168, 0.12)';
+  ctx.beginPath();
+  ctx.arc(0, 0, 290, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(234, 198, 128, 0.34)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(0, 0, 290, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, 215, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 8-point compass inlay rays
+  for (let i = 0; i < 8; i++) {
+    ctx.save();
+    ctx.rotate((i * Math.PI) / 4);
+    const len = i % 2 === 0 ? 280 : 200;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(245, 219, 173, 0.16)' : 'rgba(20, 12, 6, 0.14)';
+    ctx.beginPath();
+    ctx.moveTo(0, -len);
+    ctx.lineTo(28, 0);
+    ctx.lineTo(0, len * 0.12);
+    ctx.lineTo(-28, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // Double brass filigree border frame
+  ctx.strokeStyle = 'rgba(234, 198, 128, 0.48)';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(28, 28, size - 56, size - 56);
+  ctx.strokeStyle = 'rgba(244, 224, 184, 0.22)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(44, 44, size - 88, size - 88);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
 
 interface ChronoMarble3DProps {
   phase: ShellPhase;
@@ -135,7 +230,13 @@ export function ChronoMarble3D({ phase, runId, touchControls, onSessionEnd }: Ch
       castShadow: !isSoftwareGl,
     });
 
-    const woodPbr = createWoodPBRTextures('#764420', '#48260e', maxAnisotropy, 3, 3);
+    const initialFinish = getCabinetFinish(loadProgression().selectedThemeId);
+    let marquetryTex = createMarquetryBoardTexture(
+      maxAnisotropy,
+      initialFinish.woodBaseHex,
+      initialFinish.woodStreakHex
+    );
+    const woodPbr = createWoodPBRTextures('#7c4c28', '#482610', maxAnisotropy, 3, 3);
     const benchWoodPbr = createWoodPBRTextures('#3b2214', '#1f1008', maxAnisotropy, 6, 6);
     const brassPbr = createMetalPBRTextures('#d4a438', maxAnisotropy, 2, 2);
     const boardHalf = 8.0;
@@ -148,7 +249,7 @@ export function ChronoMarble3D({ phase, runId, touchControls, onSessionEnd }: Ch
         map: benchWoodPbr.map,
         normalMap: benchWoodPbr.normalMap,
         roughnessMap: benchWoodPbr.roughnessMap,
-        roughness: 0.62,
+        roughness: 0.66,
         metalness: 0.06,
       })
     );
@@ -158,11 +259,16 @@ export function ChronoMarble3D({ phase, runId, touchControls, onSessionEnd }: Ch
     scene.add(workbench);
 
     const brassMat = new THREE.MeshStandardMaterial({
-      color: 0xd4a438,
+      color: initialFinish.metalHex,
       normalMap: brassPbr.normalMap,
       roughnessMap: brassPbr.roughnessMap,
       roughness: 0.24,
-      metalness: 0.9,
+      metalness: 0.88,
+    });
+    const darkBrassCollarMat = new THREE.MeshStandardMaterial({
+      color: 0x3f3322,
+      roughness: 0.34,
+      metalness: 0.82,
     });
 
     // Gimbal Support Pillars resting down on oak workbench
@@ -228,14 +334,22 @@ export function ChronoMarble3D({ phase, runId, touchControls, onSessionEnd }: Ch
     const boardGroup = new THREE.Group();
     scene.add(boardGroup);
 
+    const deckMat = new THREE.MeshPhysicalMaterial({
+      map: marquetryTex,
+      roughness: 0.44,
+      metalness: 0.06,
+      clearcoat: 0.36,
+      clearcoatRoughness: 0.28,
+    });
     const walnutMat = new THREE.MeshPhysicalMaterial({
       map: woodPbr.map,
       normalMap: woodPbr.normalMap,
       roughnessMap: woodPbr.roughnessMap,
-      roughness: 0.36,
+      color: initialFinish.trimTintHex,
+      roughness: 0.42,
       metalness: 0.08,
-      clearcoat: 0.45,
-      clearcoatRoughness: 0.24,
+      clearcoat: 0.3,
+      clearcoatRoughness: 0.3,
     });
     const floorBoard = new THREE.Mesh(
       createBeveledBox(boardHalf * 2 + 0.16, 0.38, boardHalf * 2 + 0.16, 0.08, 2),
@@ -243,7 +357,11 @@ export function ChronoMarble3D({ phase, runId, touchControls, onSessionEnd }: Ch
     );
     floorBoard.position.y = -0.19;
     floorBoard.receiveShadow = true;
-    boardGroup.add(floorBoard);
+    const deckOverlay = new THREE.Mesh(new THREE.PlaneGeometry(boardHalf * 2, boardHalf * 2), deckMat);
+    deckOverlay.rotation.x = -Math.PI * 0.5;
+    deckOverlay.position.y = 0.004;
+    deckOverlay.receiveShadow = true;
+    boardGroup.add(floorBoard, deckOverlay);
 
     // Chamfered perimeter rim rails + brass corner brackets
     const rimSpecs: [number, number, number, number][] = [
@@ -304,13 +422,17 @@ export function ChronoMarble3D({ phase, runId, touchControls, onSessionEnd }: Ch
     let gemMeshes: { x: number; z: number; taken: boolean; mesh: THREE.Group }[] = [];
 
     const holeMat = new THREE.MeshBasicMaterial({ color: 0x04060a });
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x925429, roughness: 0.42, metalness: 0.06 });
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: initialFinish.trimTintHex,
+      roughness: 0.44,
+      metalness: 0.08,
+    });
     const goalMat = new THREE.MeshStandardMaterial({
-      color: 0xfbbf24,
-      emissive: 0xd97706,
-      emissiveIntensity: 0.85,
-      roughness: 0.22,
-      metalness: 0.65,
+      color: initialFinish.glowHex,
+      emissive: initialFinish.glowHex,
+      emissiveIntensity: 0.92,
+      roughness: 0.18,
+      metalness: 0.58,
     });
     const gemMat = new THREE.MeshPhysicalMaterial({
       color: 0x10b981,
@@ -358,18 +480,23 @@ export function ChronoMarble3D({ phase, runId, touchControls, onSessionEnd }: Ch
       for (const [hx, hz, hr] of st.holes) {
         const h = new THREE.Mesh(new THREE.CylinderGeometry(hr, hr * 0.9, 0.08, 22), holeMat);
         h.position.set(hx, 0.015, hz);
-        const collar = new THREE.Mesh(holeCollarGeo, brassMat);
-        collar.scale.set(hr, 1, hr);
-        collar.position.set(hx, 0.01, hz);
-        stageDynamicGroup.add(h, collar);
+        const outerCollar = new THREE.Mesh(holeCollarGeo, darkBrassCollarMat);
+        outerCollar.scale.set(hr * 1.08, 1.15, hr * 1.08);
+        outerCollar.position.set(hx, 0.012, hz);
+        const innerCollar = new THREE.Mesh(holeCollarGeo, brassMat);
+        innerCollar.scale.set(hr * 0.96, 0.9, hr * 0.96);
+        innerCollar.position.set(hx, 0.018, hz);
+        stageDynamicGroup.add(h, outerCollar, innerCollar);
       }
 
       const goalVault = new THREE.Mesh(goalVaultGeo, goalMat);
       goalVault.position.set(st.goal[0], 0.02, st.goal[1]);
-      const goalHalo = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.05, 8, 24), goalMat);
+      const goalHalo = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.055, 8, 28), goalMat);
       goalHalo.rotation.x = Math.PI * 0.5;
       goalHalo.position.set(st.goal[0], 0.16, st.goal[1]);
-      stageDynamicGroup.add(goalVault, goalHalo);
+      const goalGem = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.05, 24), goalMat);
+      goalGem.position.set(st.goal[0], 0.06, st.goal[1]);
+      stageDynamicGroup.add(goalVault, goalHalo, goalGem);
 
       const gemGeo = new THREE.OctahedronGeometry(0.35, 0);
       const gemRingGeo = new THREE.TorusGeometry(0.48, 0.035, 8, 20);
@@ -455,10 +582,25 @@ export function ChronoMarble3D({ phase, runId, touchControls, onSessionEnd }: Ch
     const quatScratch = new THREE.Quaternion();
     let hudTimer = 0;
 
+    const unsubTheme = subscribeProgression((prog) => {
+      const f = getCabinetFinish(prog.selectedThemeId);
+      const nextTex = createMarquetryBoardTexture(maxAnisotropy, f.woodBaseHex, f.woodStreakHex);
+      deckMat.map = nextTex;
+      deckMat.needsUpdate = true;
+      marquetryTex.dispose();
+      marquetryTex = nextTex;
+      walnutMat.color.setHex(f.trimTintHex);
+      wallMat.color.setHex(f.trimTintHex);
+      brassMat.color.setHex(f.metalHex);
+      goalMat.color.setHex(f.glowHex);
+      goalMat.emissive.setHex(f.glowHex);
+    });
+
     const stopLoop = studio.startLoop((dt, elapsed) => {
       updateShaderTime(skyDome.material, elapsed);
       gearA.rotation.y = elapsed * 0.18;
       gearB.rotation.y = -elapsed * 0.27;
+      goalMat.emissiveIntensity = 0.72 + Math.sin(elapsed * 3.4) * 0.28;
       for (const gm of gemMeshes) {
         if (!gm.taken) {
           gm.mesh.rotation.y = elapsed * 2.2;
@@ -600,6 +742,8 @@ export function ChronoMarble3D({ phase, runId, touchControls, onSessionEnd }: Ch
     });
 
     return () => {
+      unsubTheme();
+      marquetryTex.dispose();
       stopLoop();
       ro.disconnect();
       window.removeEventListener('keydown', onKeyDown);

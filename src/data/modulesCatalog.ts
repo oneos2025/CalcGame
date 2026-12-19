@@ -333,6 +333,60 @@ export const MODULES_CATALOG: ModuleMeta[] = [
     image: '/src/assets/images/module_nova_trench_1797503476807.jpg',
     accentHex: '#F97316',
   },
+  {
+    id: 'solaris-table',
+    title: 'Solaris Table 3D',
+    category: 'Kinetic',
+    seats: 'Solo · Pair Room',
+    avgSession: '3–7 min',
+    tagline: 'Walnut-and-brass 3D electromechanical cabinet with drop banks and multiball.',
+    description:
+      'Launch mirror-chrome spheres across an obsidian-walnut deck with pivoting capsule flippers, pop bumpers, rubber slingshots, upper rollover orbits, a drop-target bank, and two-sphere multiball.',
+    controlsSummary: 'A/← Left · D/→ Right · Hold Space Launch · W Nudge · P Pause',
+    image: '/src/assets/images/module_solaris_table_1797676409435.jpg',
+    accentHex: '#F59E0B',
+    featured: true,
+  },
+  {
+    id: 'strata-breaker',
+    title: 'Strata Breaker 3D',
+    category: 'Action',
+    seats: 'Solo · Pair Room',
+    avgSession: '3–6 min',
+    tagline: 'Six-stage 3D crystalline prism breaker with chain detonators and six capsules.',
+    description:
+      'Shatter six handcrafted formations of glass, alloy, titanium, and volatile amber blocks using a curved deflector with multi-sphere, wide, plasma pierce, twin laser, slow, and barrier capsules.',
+    controlsSummary: 'Pointer / A/D Move · Click / Space Launch & Laser · P Pause',
+    image: '/src/assets/images/module_strata_breaker_1797676409981.jpg',
+    accentHex: '#38BDF8',
+  },
+  {
+    id: 'aether-relay',
+    title: 'Aether Relay 3D',
+    category: 'Puzzle',
+    seats: 'Solo · Pair Room',
+    avgSession: '4–10 min',
+    tagline: 'Eight-stage 3D optical bench with splitters, color prisms, and portal rings.',
+    description:
+      'Rotate brass-framed mirrors and sapphire beam splitters on a dark-slate optical bench. Blend amber and cyan light into emerald spires, jump paired quantum portals, and beat par moves.',
+    controlsSummary: 'Click Optic Rotate · Undo · Hint · Top / Iso View',
+    image: '/src/assets/images/module_aether_relay_1797676410862.jpg',
+    accentHex: '#34D399',
+  },
+  {
+    id: 'drift-rink',
+    title: 'Drift Rink 3D',
+    category: 'Kinetic',
+    seats: '1–2 Seat Local · Auto AI · Pair',
+    avgSession: '2–5 min',
+    tagline: 'Brushed-alloy 3D airflow table with magnetic puck physics, AI tiers, and live finishes.',
+    description:
+      'Bank precision shots across a frosted obsidian airflow rink fitted with glowing goal pockets, sculpted strikers, kinetic trails, Local 2-Seat play, three AI tiers, and live cabinet finishes.',
+    controlsSummary: 'Pointer / WASD Move · Arrows (Seat 2) · R Reset · P Pause',
+    image: '',
+    accentHex: '#38BDF8',
+    featured: true,
+  },
 ];
 
 export const SHARED_ROOM_MODULE_IDS: ReadonlySet<ModuleId> = new Set<ModuleId>([
@@ -341,6 +395,7 @@ export const SHARED_ROOM_MODULE_IDS: ReadonlySet<ModuleId> = new Set<ModuleId>([
   'billiards-club',
   'bowling-alley',
   'golf-links',
+  'drift-rink',
 ]);
 
 export function getModuleById(id: string | null): ModuleMeta | undefined {

@@ -22,7 +22,11 @@ export type ModuleId =
   | 'mech-arena'
   | 'cube-cascade'
   | 'marble-labyrinth'
-  | 'star-trench';
+  | 'star-trench'
+  | 'solaris-table'
+  | 'strata-breaker'
+  | 'aether-relay'
+  | 'drift-rink';
 
 export const TIMED_MODULES: ReadonlySet<ModuleId> = new Set<ModuleId>([
   'apex-circuit',
@@ -69,6 +73,10 @@ export function createEmptyRecords(): ModuleRecords {
     'cube-cascade': { bestValue: 0, runs: 0, clears: 0, lastRunAt: null },
     'marble-labyrinth': { bestValue: 0, runs: 0, clears: 0, lastRunAt: null },
     'star-trench': { bestValue: 0, runs: 0, clears: 0, lastRunAt: null },
+    'solaris-table': { bestValue: 0, runs: 0, clears: 0, lastRunAt: null },
+    'strata-breaker': { bestValue: 0, runs: 0, clears: 0, lastRunAt: null },
+    'aether-relay': { bestValue: 0, runs: 0, clears: 0, lastRunAt: null },
+    'drift-rink': { bestValue: 0, runs: 0, clears: 0, lastRunAt: null },
   };
 }
 

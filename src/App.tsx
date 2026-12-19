@@ -60,6 +60,9 @@ const MechArena3D = lazy(() => import('./components/modules/MechArena3D').then((
 const HexaStack3D = lazy(() => import('./components/modules/HexaStack3D').then((m) => ({ default: m.HexaStack3D })));
 const ChronoMarble3D = lazy(() => import('./components/modules/ChronoMarble3D').then((m) => ({ default: m.ChronoMarble3D })));
 const NovaTrench3D = lazy(() => import('./components/modules/NovaTrench3D').then((m) => ({ default: m.NovaTrench3D })));
+const SolarisTable3D = lazy(() => import('./components/modules/SolarisTable3D').then((m) => ({ default: m.SolarisTable3D })));
+const StrataBreaker3D = lazy(() => import('./components/modules/StrataBreaker3D').then((m) => ({ default: m.StrataBreaker3D })));
+const AetherRelay3D = lazy(() => import('./components/modules/AetherRelay3D').then((m) => ({ default: m.AetherRelay3D })));
 
 interface ActiveSession {
   moduleId: ModuleId;
@@ -412,6 +415,24 @@ export default function App() {
                 return (
                   <Suspense fallback={lazyFallback}>
                     <NovaTrench3D phase={phase} runId={runId} touchControls={touchControls} onSessionEnd={onSessionEnd} />
+                  </Suspense>
+                );
+              case 'solaris-table':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <SolarisTable3D phase={phase} runId={runId} touchControls={touchControls} onSessionEnd={onSessionEnd} />
+                  </Suspense>
+                );
+              case 'strata-breaker':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <StrataBreaker3D phase={phase} runId={runId} touchControls={touchControls} onSessionEnd={onSessionEnd} />
+                  </Suspense>
+                );
+              case 'aether-relay':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <AetherRelay3D phase={phase} runId={runId} touchControls={touchControls} onSessionEnd={onSessionEnd} />
                   </Suspense>
                 );
             }

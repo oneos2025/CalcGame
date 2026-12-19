@@ -1,4 +1,4 @@
-export type DashCourseId = 'stereo' | 'neon' | 'void';
+export type DashCourseId = 'stereo' | 'neon' | 'void' | 'obsidian';
 export type DashMode = 'cube' | 'ship';
 
 export interface DashBlock {
@@ -45,11 +45,12 @@ export interface DashCoin {
 export interface DashCourseMeta {
   id: DashCourseId;
   name: string;
-  difficulty: 'Normal' | 'Hard' | 'Insane';
+  difficulty: 'Normal' | 'Hard' | 'Insane' | 'Master';
   speed: number;
   length: number;
   accentHex: number;
   secondaryHex: number;
+  unlockPoints?: number;
 }
 
 export interface DashParticle {
@@ -139,6 +140,16 @@ export const DASH_COURSES: DashCourseMeta[] = [
     length: 295,
     accentHex: 0xa855f7,
     secondaryHex: 0x22d3ee,
+  },
+  {
+    id: 'obsidian',
+    name: 'Obsidian Rift',
+    difficulty: 'Master',
+    speed: 14.2,
+    length: 315,
+    accentHex: 0x10b981,
+    secondaryHex: 0xf59e0b,
+    unlockPoints: 500,
   },
 ];
 
@@ -330,6 +341,63 @@ function buildCourseGeometry(courseId: DashCourseId): {
     addPad(258, 1.5);
     addSpikes(262, 4);
     addSpikes(275, 3);
+  } else if (courseId === 'obsidian') {
+    // Master Stage Pack: Obsidian Rift (precision rhythm + twin flight corridors + orb chains)
+    addSpikes(16, 3);
+    addBlock(23, 0, 3.2, 1.4);
+    addPad(25.2, 1.4);
+    addSpikes(29, 4);
+    addOrb(35.8, 3.6);
+    addBlock(41, 2.5, 4.2, 1.0);
+    addCoin(43.1, 4.5);
+    addSpikes(49, 5);
+    addOrb(51.4, 2.5);
+    addOrb(56.6, 3.8);
+    addBlock(62, 3.0, 4.0, 1.0);
+    addSpikes(72, 3);
+    addBlock(80, 0, 3.2, 1.8);
+    addBlock(87, 0, 3.2, 3.2);
+    addPad(89.2, 3.2);
+    addSpikes(95, 5);
+
+    // High-velocity flight corridor #1
+    addPortal(106, 'ship');
+    addBlock(116, 0, 4, 3.0);
+    addBlock(116, 6.7, 4, 3.8);
+    addBlock(128, 0, 4, 4.8);
+    addBlock(128, 8.4, 4, 2.1);
+    addCoin(135, 6.5);
+    addBlock(141, 0, 4, 2.2);
+    addBlock(141, 5.9, 4, 4.6);
+    addBlock(154, 0, 4, 4.0);
+    addBlock(154, 7.6, 4, 2.9);
+    addPortal(165, 'cube');
+
+    // Syncopated rhythm bridge
+    addSpikes(175, 3);
+    addPad(183, 0);
+    addOrb(189.5, 4.2);
+    addBlock(195, 3.2, 4.8, 1.0);
+    addPad(198.6, 4.2);
+    addSpikes(204, 5);
+    addBlock(214, 1.8, 4.5, 1.0);
+    addSpikes(223, 3);
+
+    // Brief apex ship sprint #2
+    addPortal(233, 'ship');
+    addBlock(244, 0, 4, 3.4);
+    addBlock(244, 7.0, 4, 3.5);
+    addCoin(251, 5.2);
+    addBlock(258, 0, 4, 4.4);
+    addBlock(258, 8.1, 4, 2.4);
+    addPortal(269, 'cube');
+
+    // Closing triple cadence
+    addSpikes(279, 3);
+    addOrb(287, 2.4);
+    addSpikes(291, 3);
+    addPad(297, 0);
+    addSpikes(301, 4);
   }
 
   return { blocks, spikes, pads, orbs, portals, coins };

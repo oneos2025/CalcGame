@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { soundEngine } from '../../utils/audio';
-import { getGamepadInput } from '../../utils/gamepad';
+import { getGamepadInput, triggerGamepadRumble } from '../../utils/gamepad';
 import {
   addThreePointLighting,
   createParticlePool,
   createSkyGradientDome,
-  createTechPanelPBRTextures,
 } from '../../utils/threeMaterials';
 import {
   createAirfoilWingGeometry,
@@ -41,6 +40,82 @@ function angleDiff(a: number, b: number): number {
   return Math.abs(d - Math.PI);
 }
 
+function createConduitWallTexture(anisotropy: number): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  // Matte anodized obsidian carbon shell base
+  ctx.fillStyle = '#090e1a';
+  ctx.fillRect(0, 0, w, h);
+
+  // Brushed longitudinal panel bands (12 panels around circumference)
+  const cols = 12;
+  const cw = w / cols;
+  for (let i = 0; i < cols; i++) {
+    const shade = i % 2 === 0 ? '#0d1424' : '#0a101d';
+    ctx.fillStyle = shade;
+    ctx.fillRect(i * cw + 2, 0, cw - 4, h);
+    // Subtle bevel seam
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.1)';
+    ctx.fillRect(i * cw, 0, 2, h);
+    // Recessed micro-vent slots
+    ctx.fillStyle = '#04070e';
+    for (let y = 40; y < h - 40; y += 96) {
+      ctx.fillRect(i * cw + cw * 0.25, y, cw * 0.5, 18);
+    }
+    // Crisp sparse cyan alignment marker
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.26)';
+    ctx.fillRect(i * cw + cw * 0.44, 18, cw * 0.12, 44);
+    ctx.fillRect(i * cw + cw * 0.44, h - 62, cw * 0.12, 44);
+  }
+
+  // Subtle circumferential bulkhead rib seams
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+  ctx.fillRect(0, 0, w, 10);
+  ctx.fillRect(0, h * 0.5 - 4, w, 8);
+  ctx.fillRect(0, h - 10, w, 10);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+
+function createHazardChevronTexture(anisotropy: number): THREE.CanvasTexture {
+  const w = 512;
+  const h = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#1f0b12';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#e11d48';
+  for (let x = -h; x < w + h; x += 64) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + 30, 0);
+    ctx.lineTo(x + 30 + h * 0.65, h);
+    ctx.lineTo(x + h * 0.65, h);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.strokeStyle = 'rgba(251, 113, 133, 0.65)';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, w - 6, h - 6);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+
 export function VortexCore3D({ phase, runId, touchControls, onSessionEnd }: VortexCore3DProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const phaseRef = useRef(phase);
@@ -57,64 +132,72 @@ export function VortexCore3D({ phase, runId, touchControls, onSessionEnd }: Vort
 
     const studio = createStudioScene(mountEl, {
       backgroundColor: 0x050814,
-      fogColor: 0x060b1c,
-      fogExp2: 0.013,
-      exposure: 1.2,
-      envTheme: 'neon',
-      bloom: { strength: 0.48, radius: 0.5, threshold: 0.8 },
+      fogColor: 0x060b18,
+      fogExp2: 0.014,
+      exposure: 1.16,
+      envTheme: 'studio',
+      bloom: { strength: 0.42, radius: 0.45, threshold: 0.82 },
     });
     const { scene, maxAnisotropy } = studio;
 
-    const skyDome = createSkyGradientDome('#050814', '#0b1530', '#162447', {
-      starDensity: 0.85,
-      nebulaColor: 0x1d4ed8,
+    const skyDome = createSkyGradientDome('#040711', '#091226', '#101e3a', {
+      starDensity: 0.6,
+      nebulaColor: 0x0f172a,
     });
     scene.add(skyDome);
 
     addThreePointLighting(scene, {
-      keyColor: 0x67e8f9,
-      keyIntensity: 2.1,
+      keyColor: 0xe0f2fe,
+      keyIntensity: 1.9,
       keyPos: [6, 12, 18],
-      hemiSky: 0x38bdf8,
-      hemiGround: 0x1e1b4b,
-      hemiIntensity: 0.72,
-      rimColor: 0xf43f5e,
-      rimIntensity: 0.95,
+      hemiSky: 0x7dd3fc,
+      hemiGround: 0x0f172a,
+      hemiIntensity: 0.62,
+      rimColor: 0xf59e0b,
+      rimIntensity: 0.72,
       castShadow: false,
     });
 
     const tunnelRadius = 5.4;
     const segLen = 6.0;
     const ringCount = 18;
-    const wallPbr = createTechPanelPBRTextures('#0f1a33', '#06b6d4', maxAnisotropy, 12, 3);
+    const wallTex = createConduitWallTexture(maxAnisotropy);
+    const hazardTex = createHazardChevronTexture(maxAnisotropy);
 
-    // Smooth 32-segment PBR reactor bore + structural rib rings & longitudinal conduit rails
-    const cylGeo = new THREE.CylinderGeometry(tunnelRadius, tunnelRadius, segLen, 32, 1, true);
+    // Matte anodized obsidian hexagonal-ribbed reactor bore + gunmetal turbine rings
+    const cylGeo = new THREE.CylinderGeometry(tunnelRadius, tunnelRadius, segLen, 24, 1, true);
     cylGeo.rotateX(Math.PI / 2);
     const cylMat = new THREE.MeshStandardMaterial({
-      map: wallPbr.map,
-      normalMap: wallPbr.normalMap,
-      normalScale: new THREE.Vector2(1.1, 1.1),
-      roughnessMap: wallPbr.roughnessMap,
-      roughness: 0.34,
-      metalness: 0.78,
+      map: wallTex,
+      roughness: 0.76,
+      metalness: 0.3,
       side: THREE.BackSide,
     });
-    const archGeo = new THREE.TorusGeometry(tunnelRadius - 0.14, 0.16, 10, 32);
+    const archGeo = new THREE.TorusGeometry(tunnelRadius - 0.14, 0.22, 8, 24);
     const archMat = new THREE.MeshStandardMaterial({
       color: 0x1e293b,
-      emissive: 0x0891b2,
-      emissiveIntensity: 0.85,
-      roughness: 0.22,
-      metalness: 0.85,
+      roughness: 0.36,
+      metalness: 0.82,
     });
-    const railGeo = new THREE.CylinderGeometry(0.09, 0.09, segLen, 8);
+    const archGlowCyanGeo = new THREE.TorusGeometry(tunnelRadius - 0.3, 0.045, 8, 32);
+    const archGlowCyanMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.15,
+      roughness: 0.2,
+    });
+    const archGlowAmberMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xd97706,
+      emissiveIntensity: 1.15,
+      roughness: 0.2,
+    });
+    const railGeo = new THREE.CylinderGeometry(0.055, 0.055, segLen, 6);
     railGeo.rotateX(Math.PI * 0.5);
     const railMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0284c7,
-      emissiveIntensity: 1.25,
-      roughness: 0.2,
+      color: 0x334155,
+      roughness: 0.34,
+      metalness: 0.85,
     });
 
     const rings: { group: THREE.Group; z: number }[] = [];
@@ -123,11 +206,16 @@ export function VortexCore3D({ phase, runId, touchControls, onSessionEnd }: Vort
       const shell = new THREE.Mesh(cylGeo, cylMat);
       const arch = new THREE.Mesh(archGeo, archMat);
       arch.position.z = segLen * 0.5;
-      g.add(shell, arch);
+      const innerStrip = new THREE.Mesh(
+        archGlowCyanGeo,
+        i % 3 === 0 ? archGlowAmberMat : archGlowCyanMat
+      );
+      innerStrip.position.z = segLen * 0.5;
+      g.add(shell, arch, innerStrip);
       for (let k = 0; k < 6; k++) {
         const ra = (k / 6) * Math.PI * 2 + Math.PI * 0.166;
         const rail = new THREE.Mesh(railGeo, railMat);
-        rail.position.set(Math.cos(ra) * (tunnelRadius - 0.14), Math.sin(ra) * (tunnelRadius - 0.14), 0);
+        rail.position.set(Math.cos(ra) * (tunnelRadius - 0.12), Math.sin(ra) * (tunnelRadius - 0.12), 0);
         g.add(rail);
       }
       g.position.z = -i * segLen;
@@ -135,39 +223,47 @@ export function VortexCore3D({ phase, runId, touchControls, onSessionEnd }: Vort
       rings.push({ group: g, z: -i * segLen });
     }
 
-    // Distant rotating fusion core beacon
-    const coreBeacon = new THREE.Mesh(
-      new THREE.TorusKnotGeometry(2.2, 0.42, 72, 12),
+    // Distant rotating dual-ring portal beacon
+    const coreBeacon = new THREE.Group();
+    const outerPortal = new THREE.Mesh(
+      new THREE.TorusGeometry(3.2, 0.2, 12, 36),
       new THREE.MeshStandardMaterial({
-        color: 0x22d3ee,
-        emissive: 0x06b6d4,
-        emissiveIntensity: 1.8,
-        roughness: 0.16,
-        metalness: 0.82,
+        color: 0x38bdf8,
+        emissive: 0x0ea5e9,
+        emissiveIntensity: 1.5,
+        roughness: 0.2,
       })
     );
+    const innerPortal = new THREE.Mesh(
+      new THREE.TorusGeometry(1.9, 0.14, 10, 32),
+      new THREE.MeshStandardMaterial({
+        color: 0xfbbf24,
+        emissive: 0xd97706,
+        emissiveIntensity: 1.4,
+        roughness: 0.2,
+      })
+    );
+    innerPortal.rotation.x = Math.PI * 0.35;
+    coreBeacon.add(outerPortal, innerPortal);
     coreBeacon.position.set(0, 0, -96);
     scene.add(coreBeacon);
 
-    // Sculpted LatheGeometry & Airfoil Hover Pod with volumetric thruster plumes
+    // Sculpted pearl-slate & obsidian Hover Interceptor (zero noisy foil panel map)
     const pod = new THREE.Group();
-    const podPbr = createTechPanelPBRTextures('#e2e8f0', '#06b6d4', maxAnisotropy, 2, 2);
     const hullMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf1f5f9,
-      map: podPbr.map,
-      normalMap: podPbr.normalMap,
-      roughnessMap: podPbr.roughnessMap,
-      roughness: 0.2,
-      metalness: 0.76,
-      clearcoat: 0.9,
+      color: 0xdbeafe,
+      roughness: 0.24,
+      metalness: 0.65,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.18,
     });
     const accentMat = new THREE.MeshStandardMaterial({
-      color: 0x22d3ee,
-      emissive: 0x06b6d4,
-      emissiveIntensity: 1.4,
-      roughness: 0.16,
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 1.25,
+      roughness: 0.18,
     });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.34, metalness: 0.86 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.38, metalness: 0.88 });
 
     const podPts = [
       new THREE.Vector2(0.01, 1.05),
@@ -240,31 +336,41 @@ export function VortexCore3D({ phase, runId, touchControls, onSessionEnd }: Vort
     const particles = createParticlePool(scene, 120);
 
     const barMat = new THREE.MeshStandardMaterial({
-      color: 0xf43f5e,
-      emissive: 0xe11d48,
-      emissiveIntensity: 1.5,
-      roughness: 0.2,
-      metalness: 0.55,
+      color: 0x1f2937,
+      roughness: 0.38,
+      metalness: 0.84,
+    });
+    const hazardMat = new THREE.MeshStandardMaterial({
+      map: hazardTex,
+      emissiveMap: hazardTex,
+      emissive: 0xf43f5e,
+      emissiveIntensity: 0.78,
+      roughness: 0.28,
+      metalness: 0.35,
     });
     const orbMat = new THREE.MeshPhysicalMaterial({
       color: 0x34d399,
       emissive: 0x10b981,
-      emissiveIntensity: 1.45,
-      roughness: 0.12,
+      emissiveIntensity: 1.35,
+      roughness: 0.14,
+      metalness: 0.25,
       clearcoat: 1.0,
     });
     const boostMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x0284c7,
-      emissiveIntensity: 1.45,
+      emissiveIntensity: 1.25,
       roughness: 0.2,
+      metalness: 0.45,
     });
 
-    const barrierCoreGeo = createBeveledBox(2.85, 1.6, 0.72, 0.14, 2);
-    const barrierCapGeo = createBeveledBox(2.45, 0.26, 0.92, 0.08, 2);
-    const padCoreGeo = createBeveledBox(1.55, 0.18, 2.2, 0.06, 2);
-    const crystalGeo = new THREE.OctahedronGeometry(0.45, 1);
-    const crystalRingGeo = new THREE.TorusGeometry(0.62, 0.06, 8, 22);
+    const barrierCoreGeo = createBeveledBox(2.92, 1.56, 0.76, 0.08, 2);
+    const hazardStripGeo = createBeveledBox(2.68, 0.5, 0.82, 0.03, 1);
+    const barrierCapGeo = createBeveledBox(2.96, 0.18, 0.82, 0.04, 1);
+    const barrierLedGeo = createBeveledBox(2.58, 0.06, 0.85, 0.02, 1);
+    const padCoreGeo = createBeveledBox(1.55, 0.14, 2.3, 0.04, 2);
+    const crystalGeo = new THREE.OctahedronGeometry(0.42, 0);
+    const crystalRingGeo = new THREE.TorusGeometry(0.62, 0.045, 8, 24);
 
     const obstacles: TunnelObstacle[] = [];
     const populateSlot = (ob: TunnelObstacle, ringIndex: number, sectorNum: number) => {
@@ -280,21 +386,25 @@ export function VortexCore3D({ phase, runId, touchControls, onSessionEnd }: Vort
       ob.group.clear();
       if (ob.isShieldOrb) {
         const core = new THREE.Mesh(crystalGeo, orbMat);
-        core.position.set(0, -tunnelRadius + 0.9, 0);
+        core.position.set(0, -tunnelRadius + 0.92, 0);
         const gimbal = new THREE.Mesh(crystalRingGeo, boostMat);
-        gimbal.position.set(0, -tunnelRadius + 0.9, 0);
+        gimbal.position.set(0, -tunnelRadius + 0.92, 0);
         gimbal.rotation.x = Math.PI * 0.35;
         ob.group.add(core, gimbal);
       } else if (ob.isBoostPad) {
         const pad = new THREE.Mesh(padCoreGeo, boostMat);
-        pad.position.set(0, -tunnelRadius + 0.22, 0);
+        pad.position.set(0, -tunnelRadius + 0.2, 0);
         ob.group.add(pad);
       } else {
         const block = new THREE.Mesh(barrierCoreGeo, barMat);
-        block.position.set(0, -tunnelRadius + 0.8, 0);
-        const cap = new THREE.Mesh(barrierCapGeo, archMat);
-        cap.position.set(0, -tunnelRadius + 1.65, 0);
-        ob.group.add(block, cap);
+        block.position.set(0, -tunnelRadius + 0.78, 0);
+        const strip = new THREE.Mesh(hazardStripGeo, hazardMat);
+        strip.position.set(0, -tunnelRadius + 0.82, 0);
+        const cap = new THREE.Mesh(barrierCapGeo, barMat);
+        cap.position.set(0, -tunnelRadius + 1.62, 0);
+        const led = new THREE.Mesh(barrierLedGeo, archGlowAmberMat);
+        led.position.set(0, -tunnelRadius + 1.68, 0);
+        ob.group.add(block, strip, cap, led);
       }
       ob.group.rotation.z = ob.angle;
       ob.group.visible = true;
@@ -489,14 +599,17 @@ export function VortexCore3D({ phase, runId, touchControls, onSessionEnd }: Vort
               score += 200;
               ob.group.visible = false;
               soundEngine.play('collect');
+              triggerGamepadRumble('light');
             } else if (ob.isBoostPad) {
               speed = Math.min(58, speed + 8);
               score += 120;
               soundEngine.play('collect');
+              triggerGamepadRumble('boost');
             } else if (invuln <= 0) {
               shields--;
               invuln = 1.05;
               soundEngine.play('hit');
+              triggerGamepadRumble('damage');
               for (let k = 0; k < 10; k++) {
                 particles.spawn(
                   podX,

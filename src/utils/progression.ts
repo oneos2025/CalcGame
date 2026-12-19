@@ -5,7 +5,19 @@ export type StudioThemeId =
   | 'cyber-cyan'
   | 'emerald-grid'
   | 'crimson-apex'
-  | 'royal-violet';
+  | 'royal-violet'
+  | 'obsidian-gold'
+  | 'alpine-brass'
+  | 'copper-parlor';
+
+export interface CabinetFinish {
+  label: string;
+  woodBaseHex: string;
+  woodStreakHex: string;
+  metalHex: number;
+  glowHex: number;
+  trimTintHex: number;
+}
 
 export interface StudioThemeMeta {
   id: StudioThemeId;
@@ -16,6 +28,7 @@ export interface StudioThemeMeta {
   contrastHex: string;
   lightTextHex: string;
   previewDescription: string;
+  cabinetFinish: CabinetFinish;
 }
 
 export const STUDIO_THEMES: StudioThemeMeta[] = [
@@ -28,6 +41,14 @@ export const STUDIO_THEMES: StudioThemeMeta[] = [
     contrastHex: '#0A0D13',
     lightTextHex: '#B45309',
     previewDescription: 'Warm brass instrumentation finish',
+    cabinetFinish: {
+      label: 'Walnut & Brass',
+      woodBaseHex: '#683b1f',
+      woodStreakHex: '#361c0d',
+      metalHex: 0xe6bc6c,
+      glowHex: 0xf59e0b,
+      trimTintHex: 0xd8b498,
+    },
   },
   {
     id: 'cyber-cyan',
@@ -38,6 +59,14 @@ export const STUDIO_THEMES: StudioThemeMeta[] = [
     contrastHex: '#04121A',
     lightTextHex: '#0E7490',
     previewDescription: 'Crisp orbital readout highlights',
+    cabinetFinish: {
+      label: 'Obsidian Ash & Titanium',
+      woodBaseHex: '#28313e',
+      woodStreakHex: '#151b24',
+      metalHex: 0x94a3b8,
+      glowHex: 0x22d3ee,
+      trimTintHex: 0x9fb0c7,
+    },
   },
   {
     id: 'emerald-grid',
@@ -48,6 +77,14 @@ export const STUDIO_THEMES: StudioThemeMeta[] = [
     contrastHex: '#041711',
     lightTextHex: '#047857',
     previewDescription: 'Tactical console accent trim',
+    cabinetFinish: {
+      label: 'Smoked Cedar & Bronze',
+      woodBaseHex: '#243a31',
+      woodStreakHex: '#121f1a',
+      metalHex: 0xc29a5b,
+      glowHex: 0x34d399,
+      trimTintHex: 0x8fb5a4,
+    },
   },
   {
     id: 'crimson-apex',
@@ -58,6 +95,14 @@ export const STUDIO_THEMES: StudioThemeMeta[] = [
     contrastHex: '#FFFFFF',
     lightTextHex: '#BE123C',
     previewDescription: 'High-contrast precision trim',
+    cabinetFinish: {
+      label: 'Rosewood & Copper',
+      woodBaseHex: '#5b2226',
+      woodStreakHex: '#2d0f12',
+      metalHex: 0xd98a6c,
+      glowHex: 0xfb7185,
+      trimTintHex: 0xd6a0a4,
+    },
   },
   {
     id: 'royal-violet',
@@ -68,6 +113,68 @@ export const STUDIO_THEMES: StudioThemeMeta[] = [
     contrastHex: '#FFFFFF',
     lightTextHex: '#4338CA',
     previewDescription: 'Anodized studio lacquer finish',
+    cabinetFinish: {
+      label: 'Ebonized Oak & Platinum',
+      woodBaseHex: '#25263e',
+      woodStreakHex: '#131424',
+      metalHex: 0xcbd5e1,
+      glowHex: 0x818cf8,
+      trimTintHex: 0xaab0d6,
+    },
+  },
+  {
+    id: 'obsidian-gold',
+    name: 'Obsidian Gilded',
+    unlockPoints: 1400,
+    accentHex: '#EAB308',
+    hoverHex: '#FACC15',
+    contrastHex: '#0A0D13',
+    lightTextHex: '#A16207',
+    previewDescription: 'Deep ebony cabinet with gold leaf trim',
+    cabinetFinish: {
+      label: 'Ebony & 24k Gold',
+      woodBaseHex: '#1e1c1a',
+      woodStreakHex: '#0d0c0b',
+      metalHex: 0xf5cb5c,
+      glowHex: 0xfacc15,
+      trimTintHex: 0xc8c0b4,
+    },
+  },
+  {
+    id: 'alpine-brass',
+    name: 'Glacier Brass',
+    unlockPoints: 1850,
+    accentHex: '#38BDF8',
+    hoverHex: '#7DD3FC',
+    contrastHex: '#04121A',
+    lightTextHex: '#0369A1',
+    previewDescription: 'Nordic pale ash with champagne brass',
+    cabinetFinish: {
+      label: 'Nordic Ash & Champagne',
+      woodBaseHex: '#7c6d5c',
+      woodStreakHex: '#4b4135',
+      metalHex: 0xe6d2a2,
+      glowHex: 0x7dd3fc,
+      trimTintHex: 0xe0d6c8,
+    },
+  },
+  {
+    id: 'copper-parlor',
+    name: 'Copper Parlor',
+    unlockPoints: 2400,
+    accentHex: '#EA580C',
+    hoverHex: '#FB923C',
+    contrastHex: '#FFFFFF',
+    lightTextHex: '#C2410C',
+    previewDescription: 'Heirloom cherrywood and burnished copper',
+    cabinetFinish: {
+      label: 'Cherrywood & Copper',
+      woodBaseHex: '#6b301b',
+      woodStreakHex: '#381509',
+      metalHex: 0xd98456,
+      glowHex: 0xfb923c,
+      trimTintHex: 0xdfb19b,
+    },
   },
 ];
 
@@ -94,9 +201,75 @@ export interface MilestoneDef {
   xpReward: number;
 }
 
+export type StudioModifierId =
+  | 'standard'
+  | 'overdrive'
+  | 'precision'
+  | 'high-stakes'
+  | 'apex-protocol';
+
+export interface StudioModifierMeta {
+  id: StudioModifierId;
+  name: string;
+  unlockPoints: number;
+  scoreMultiplier: number;
+  xpMultiplier: number;
+  shortDesc: string;
+  badgeLabel: string;
+}
+
+export const STUDIO_MODIFIERS: StudioModifierMeta[] = [
+  {
+    id: 'standard',
+    name: 'Standard Spec',
+    unlockPoints: 0,
+    scoreMultiplier: 1.0,
+    xpMultiplier: 1.0,
+    shortDesc: 'Baseline physics & 1.0× index scaling',
+    badgeLabel: '1.0×',
+  },
+  {
+    id: 'overdrive',
+    name: 'Overdrive',
+    unlockPoints: 200,
+    scoreMultiplier: 1.2,
+    xpMultiplier: 1.25,
+    shortDesc: 'Elevated tempo · +20% index · +25% pts',
+    badgeLabel: '1.2×',
+  },
+  {
+    id: 'precision',
+    name: 'Precision Tier',
+    unlockPoints: 450,
+    scoreMultiplier: 1.35,
+    xpMultiplier: 1.35,
+    shortDesc: 'Tighter margins · +35% index & pts',
+    badgeLabel: '1.35×',
+  },
+  {
+    id: 'high-stakes',
+    name: 'High Stakes',
+    unlockPoints: 800,
+    scoreMultiplier: 1.5,
+    xpMultiplier: 1.5,
+    shortDesc: 'Master scoring · +50% index & pts',
+    badgeLabel: '1.5×',
+  },
+  {
+    id: 'apex-protocol',
+    name: 'Apex Protocol',
+    unlockPoints: 1300,
+    scoreMultiplier: 1.75,
+    xpMultiplier: 1.75,
+    shortDesc: 'Peak benchmark tier · +75% index & pts',
+    badgeLabel: '1.75×',
+  },
+];
+
 export interface ProgressionState {
   xp: number;
   selectedThemeId: StudioThemeId;
+  selectedModifierId: StudioModifierId;
   unlockedMilestoneIds: string[];
   dailyDateKey: string;
   completedDailyIds: string[];
@@ -286,6 +459,7 @@ export function createInitialProgression(dateKey: string = getTodayDateKey()): P
   return {
     xp: 0,
     selectedThemeId: 'classic-amber',
+    selectedModifierId: 'standard',
     unlockedMilestoneIds: [],
     dailyDateKey: dateKey,
     completedDailyIds: [],
@@ -296,11 +470,15 @@ export function normalizeProgressionForDate(
   state: ProgressionState,
   dateKey: string = getTodayDateKey()
 ): ProgressionState {
-  if (state.dailyDateKey === dateKey) return state;
+  const safeModifier: StudioModifierId = STUDIO_MODIFIERS.some((m) => m.id === state.selectedModifierId)
+    ? state.selectedModifierId
+    : 'standard';
+  if (state.dailyDateKey === dateKey && state.selectedModifierId === safeModifier) return state;
   return {
     ...state,
+    selectedModifierId: safeModifier,
     dailyDateKey: dateKey,
-    completedDailyIds: [],
+    completedDailyIds: state.dailyDateKey === dateKey ? state.completedDailyIds : [],
   };
 }
 
@@ -314,9 +492,13 @@ export function loadProgression(dateKey: string = getTodayDateKey()): Progressio
     const validTheme = STUDIO_THEMES.some((t) => t.id === parsed.selectedThemeId)
       ? (parsed.selectedThemeId as StudioThemeId)
       : 'classic-amber';
+    const validModifier = STUDIO_MODIFIERS.some((m) => m.id === parsed.selectedModifierId)
+      ? (parsed.selectedModifierId as StudioModifierId)
+      : 'standard';
     const loaded: ProgressionState = {
       xp: Math.max(0, Math.round(Number(parsed.xp) || 0)),
       selectedThemeId: validTheme,
+      selectedModifierId: validModifier,
       unlockedMilestoneIds: Array.isArray(parsed.unlockedMilestoneIds)
         ? parsed.unlockedMilestoneIds.filter((id): id is string => typeof id === 'string')
         : [],
@@ -353,6 +535,24 @@ export function getUnlockedThemes(xp: number): StudioThemeMeta[] {
 
 export function getStudioThemeById(themeId: StudioThemeId): StudioThemeMeta {
   return STUDIO_THEMES.find((t) => t.id === themeId) ?? STUDIO_THEMES[0];
+}
+
+export function getCabinetFinish(themeId: StudioThemeId): CabinetFinish {
+  return getStudioThemeById(themeId).cabinetFinish;
+}
+
+export function isModifierUnlocked(modifierId: StudioModifierId, xp: number): boolean {
+  const found = STUDIO_MODIFIERS.find((m) => m.id === modifierId);
+  if (!found) return false;
+  return xp >= found.unlockPoints;
+}
+
+export function getStudioModifierById(modifierId: StudioModifierId): StudioModifierMeta {
+  return STUDIO_MODIFIERS.find((m) => m.id === modifierId) ?? STUDIO_MODIFIERS[0];
+}
+
+export function getUnlockedModifiers(xp: number): StudioModifierMeta[] {
+  return STUDIO_MODIFIERS.filter((m) => xp >= m.unlockPoints);
 }
 
 export function getTierForPoints(xp: number): { level: number; title: string; nextLevelXp: number | null } {
@@ -449,10 +649,16 @@ export function evaluateProgressionRun(
   checkMilestone('daily-sweep', dailyDoneSet.size >= 3);
   checkMilestone('veteran-15', totalRuns >= 15);
 
+  const activeMod = isModifierUnlocked(prev.selectedModifierId, prev.xp)
+    ? getStudioModifierById(prev.selectedModifierId)
+    : STUDIO_MODIFIERS[0];
+  xpGained = Math.round(xpGained * activeMod.xpMultiplier);
+
   const nextXp = prev.xp + xpGained;
   const nextState: ProgressionState = {
     xp: nextXp,
     selectedThemeId: isThemeUnlocked(prev.selectedThemeId, nextXp) ? prev.selectedThemeId : 'classic-amber',
+    selectedModifierId: isModifierUnlocked(prev.selectedModifierId, nextXp) ? prev.selectedModifierId : 'standard',
     unlockedMilestoneIds: Array.from(unlockedSet),
     dailyDateKey: dateKey,
     completedDailyIds: Array.from(dailyDoneSet),
