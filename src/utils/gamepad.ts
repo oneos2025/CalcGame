@@ -169,7 +169,7 @@ function findPrimaryGamepad(): { gp: Gamepad; activeCount: number } | null {
 }
 
 /**
- * Allocation-free 60fps gamepad state reader for game animation loops.
+ * Allocation-free 60fps controller state reader for animation loops.
  * Returns a shared reusable state object updated in-place.
  */
 export function getGamepadInput(): Readonly<GamepadInputState> {
@@ -268,8 +268,8 @@ export interface RumbleEffectParams {
   weakMagnitude: number;
 }
 
-const RUMBLE_STORAGE_KEY = 'pavilion_arcade_rumble_v1';
-const RUMBLE_EVENT = 'pavilion-rumble-change';
+const RUMBLE_STORAGE_KEY = 'studio_rumble_v1';
+const RUMBLE_EVENT = 'studio-rumble-change';
 let lastRumbleTimestamp = 0;
 
 export function computeRumbleParams(preset: RumblePreset): RumbleEffectParams {
@@ -494,8 +494,8 @@ let bridgeConsumerCount = 0;
 
 /**
  * Starts the global Nintendo Switch Pro / USB controller bridge.
- * Emits debounced navigation actions for Game Hub & dispatches synthetic KeyboardEvents
- * during gameplay so every 2D and 3D game works out of the box.
+ * Emits debounced navigation actions for Studio Hub & dispatches synthetic KeyboardEvents
+ * during active sessions so every 2D and 3D module works out of the box.
  */
 export function retainGamepadBridge(): () => void {
   bridgeConsumerCount++;
@@ -541,8 +541,8 @@ export function retainGamepadBridge(): () => void {
         return;
       }
 
-      const stagePhase = document.body.dataset.state; // 'title' | 'playing' | 'paused' | 'gameover' | undefined
-      const inPlaying = stagePhase === 'playing';
+      const stagePhase = document.body.dataset.state; // 'title' | 'active' | 'paused' | 'complete' | undefined
+      const inActive = stagePhase === 'active';
 
       const dirLeft = gp.dpadX < 0 || gp.lx < -0.45;
       const dirRight = gp.dpadX > 0 || gp.lx > 0.45;
@@ -550,7 +550,7 @@ export function retainGamepadBridge(): () => void {
       const dirDown = gp.dpadY > 0 || gp.ly > 0.45;
 
       // Menu / Hub navigation actions with smooth auto-repeat
-      if (!inPlaying) {
+      if (!inActive) {
         const anyDir = dirLeft || dirRight || dirUp || dirDown;
         if (!anyDir) {
           navCooldown = 0;
@@ -570,7 +570,7 @@ export function retainGamepadBridge(): () => void {
       if (edge('r', gp.r)) emitAction('r');
       if (edge('home', gp.home)) emitAction('home');
 
-      // During gameplay or game title screen, bridge controller buttons to keyboard bindings
+      // During active or title screen, bridge controller buttons to keyboard bindings
       if (stagePhase) {
         syncVirtualKey(BINDINGS.left, dirLeft);
         syncVirtualKey(BINDINGS.right, dirRight);
@@ -590,7 +590,7 @@ export function retainGamepadBridge(): () => void {
         syncVirtualKey(BINDINGS.x, gp.x);
         syncVirtualKey(BINDINGS.q, gp.l);
         syncVirtualKey(BINDINGS.e, gp.r);
-        syncVirtualKey(BINDINGS.p, inPlaying || stagePhase === 'paused' ? gp.plus : false);
+        syncVirtualKey(BINDINGS.p, inActive || stagePhase === 'paused' ? gp.plus : false);
         syncVirtualKey(BINDINGS.r, gp.minus);
       } else if (heldKeys.size > 0) {
         for (const id of Array.from(heldKeys)) {

@@ -19,14 +19,14 @@ import { useTheme } from '../utils/theme';
 
 interface CalculatorViewProps {
   authModalOpen?: boolean;
-  onOpenGameHub: () => void;
+  onOpenStudioHub: () => void;
 }
 
 type CalcMode = 'standard' | 'scientific';
 
 export function CalculatorView({
   authModalOpen = false,
-  onOpenGameHub,
+  onOpenStudioHub,
 }: CalculatorViewProps) {
   const [calc, setCalc] = useState<CalculatorState>(() => createCalculatorState());
   const [mode, setMode] = useState<CalcMode>('standard');
@@ -36,9 +36,9 @@ export function CalculatorView({
   useEffect(() => {
     if (calc.unlockTriggerCount > lastHandledUnlockRef.current) {
       lastHandledUnlockRef.current = calc.unlockTriggerCount;
-      onOpenGameHub();
+      onOpenStudioHub();
     }
-  }, [calc.unlockTriggerCount, onOpenGameHub]);
+  }, [calc.unlockTriggerCount, onOpenStudioHub]);
 
   const applyCalc = useCallback((updater: (prev: CalculatorState) => CalculatorState) => {
     setCalc((prev) => updater(prev));

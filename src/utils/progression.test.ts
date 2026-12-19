@@ -1,18 +1,18 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createEmptyRecords } from './scores.ts';
+import { createEmptyRecords } from './metrics.ts';
 import {
-  ARCADE_THEMES,
   createInitialProgression,
   evaluateProgressionRun,
-  getDailyChallengesForDate,
+  getDailyTasksForDate,
   getUnlockedThemes,
+  STUDIO_THEMES,
 } from './progression.ts';
 
-describe('Progression, Daily Challenges & Unlockable Themes', () => {
-  it('generates deterministic 3-slot daily challenges for a date', () => {
-    const a = getDailyChallengesForDate('2026-12-18');
-    const b = getDailyChallengesForDate('2026-12-18');
+describe('Progression, Daily Brief & Studio Accent Themes', () => {
+  it('generates deterministic 3-slot daily tasks for a date', () => {
+    const a = getDailyTasksForDate('2026-12-18');
+    const b = getDailyTasksForDate('2026-12-18');
     assert.equal(a.length, 3);
     assert.deepEqual(a.map((c) => c.id), b.map((c) => c.id));
     assert.equal(a[0].slot, 0);
@@ -20,54 +20,54 @@ describe('Progression, Daily Challenges & Unlockable Themes', () => {
     assert.equal(a[2].slot, 2);
   });
 
-  it('awards XP, unlocks achievements, completes daily challenges, and unlocks new themes', () => {
+  it('awards points, unlocks milestones, completes daily tasks, and unlocks new themes', () => {
     const records = createEmptyRecords();
     const initial = createInitialProgression('2026-12-18');
-    const daily0 = getDailyChallengesForDate('2026-12-18')[0];
+    const daily0 = getDailyTasksForDate('2026-12-18')[0];
 
-    records[daily0.gameId].plays = 1;
-    records[daily0.gameId].wins = 1;
-    records[daily0.gameId].bestScore = 2000;
+    records[daily0.moduleId].runs = 1;
+    records[daily0.moduleId].clears = 1;
+    records[daily0.moduleId].bestValue = 2000;
 
     const result = evaluateProgressionRun(
       initial,
       records,
-      { gameId: daily0.gameId, score: 2000, won: true },
+      { moduleId: daily0.moduleId, value: 2000, cleared: true },
       '2026-12-18'
     );
 
     assert.ok(result.xpGained >= 200);
-    assert.ok(result.newlyCompletedChallenges.some((c) => c.id === daily0.id));
-    assert.ok(result.newlyUnlockedAchievements.some((a) => a.id === 'first-run'));
-    assert.ok(result.newlyUnlockedAchievements.some((a) => a.id === 'first-win'));
-    assert.ok(result.newlyUnlockedAchievements.some((a) => a.id === 'daily-finisher'));
+    assert.ok(result.newlyCompletedTasks.some((c) => c.id === daily0.id));
+    assert.ok(result.newlyUnlockedMilestones.some((a) => a.id === 'first-run'));
+    assert.ok(result.newlyUnlockedMilestones.some((a) => a.id === 'first-clear'));
+    assert.ok(result.newlyUnlockedMilestones.some((a) => a.id === 'daily-finisher'));
     assert.ok(getUnlockedThemes(result.nextState.xp).length >= 2);
-    assert.ok(result.newlyUnlockedThemes.some((t) => t.id === ARCADE_THEMES[1].id));
+    assert.ok(result.newlyUnlockedThemes.some((t) => t.id === STUDIO_THEMES[1].id));
   });
 
-  it('resets daily completion when calendar date rolls over while preserving XP and achievements', () => {
+  it('resets daily completion when calendar date rolls over while preserving points and milestones', () => {
     const records = createEmptyRecords();
     const initial = createInitialProgression('2026-12-18');
-    const daily0 = getDailyChallengesForDate('2026-12-18')[0];
-    records[daily0.gameId].plays = 1;
-    records[daily0.gameId].bestScore = 1500;
+    const daily0 = getDailyTasksForDate('2026-12-18')[0];
+    records[daily0.moduleId].runs = 1;
+    records[daily0.moduleId].bestValue = 1500;
 
     const day1 = evaluateProgressionRun(
       initial,
       records,
-      { gameId: daily0.gameId, score: 1500, won: true },
+      { moduleId: daily0.moduleId, value: 1500, cleared: true },
       '2026-12-18'
     );
 
     const nextDay = evaluateProgressionRun(
       day1.nextState,
       records,
-      { gameId: 'four-line', score: 100, won: false },
+      { moduleId: 'four-line', value: 100, cleared: false },
       '2026-12-19'
     );
 
     assert.equal(nextDay.nextState.dailyDateKey, '2026-12-19');
-    assert.ok(nextDay.nextState.unlockedAchievementIds.includes('first-run'));
+    assert.ok(nextDay.nextState.unlockedMilestoneIds.includes('first-run'));
     assert.ok(nextDay.nextState.xp > day1.nextState.xp);
   });
 });

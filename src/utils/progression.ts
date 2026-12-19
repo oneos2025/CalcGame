@@ -1,16 +1,16 @@
-import { ArcadeRecords, GameId } from './scores';
+import { ModuleId, ModuleRecords } from './metrics';
 
-export type ArcadeThemeId =
+export type StudioThemeId =
   | 'classic-amber'
   | 'cyber-cyan'
   | 'emerald-grid'
   | 'crimson-apex'
   | 'royal-violet';
 
-export interface ArcadeThemeMeta {
-  id: ArcadeThemeId;
+export interface StudioThemeMeta {
+  id: StudioThemeId;
   name: string;
-  unlockXp: number;
+  unlockPoints: number;
   accentHex: string;
   hoverHex: string;
   contrastHex: string;
@@ -18,76 +18,76 @@ export interface ArcadeThemeMeta {
   previewDescription: string;
 }
 
-export const ARCADE_THEMES: ArcadeThemeMeta[] = [
+export const STUDIO_THEMES: StudioThemeMeta[] = [
   {
     id: 'classic-amber',
     name: 'Amber Foundry',
-    unlockXp: 0,
+    unlockPoints: 0,
     accentHex: '#F59E0B',
     hoverHex: '#FBBF24',
     contrastHex: '#0A0D13',
     lightTextHex: '#B45309',
-    previewDescription: 'Warm brass arcade instrumentation',
+    previewDescription: 'Warm brass instrumentation finish',
   },
   {
     id: 'cyber-cyan',
     name: 'Electric Cyan',
-    unlockXp: 150,
+    unlockPoints: 150,
     accentHex: '#06B6D4',
     hoverHex: '#22D3EE',
     contrastHex: '#04121A',
     lightTextHex: '#0E7490',
-    previewDescription: 'Crisp orbital telemetry highlights',
+    previewDescription: 'Crisp orbital readout highlights',
   },
   {
     id: 'emerald-grid',
     name: 'Emerald Circuit',
-    unlockXp: 350,
+    unlockPoints: 350,
     accentHex: '#10B981',
     hoverHex: '#34D399',
     contrastHex: '#041711',
     lightTextHex: '#047857',
-    previewDescription: 'Tactical command center accents',
+    previewDescription: 'Tactical console accent trim',
   },
   {
     id: 'crimson-apex',
     name: 'Crimson Apex',
-    unlockXp: 650,
+    unlockPoints: 650,
     accentHex: '#F43F5E',
     hoverHex: '#FB7185',
     contrastHex: '#FFFFFF',
     lightTextHex: '#BE123C',
-    previewDescription: 'High-contrast podium racing trim',
+    previewDescription: 'High-contrast precision trim',
   },
   {
     id: 'royal-violet',
     name: 'Cobalt Indigo',
-    unlockXp: 1000,
+    unlockPoints: 1000,
     accentHex: '#6366F1',
     hoverHex: '#818CF8',
     contrastHex: '#FFFFFF',
     lightTextHex: '#4338CA',
-    previewDescription: 'Grandmaster cabinet lacquer finish',
+    previewDescription: 'Anodized studio lacquer finish',
   },
 ];
 
-export interface DailyChallengeTemplate {
+export interface DailyTaskTemplate {
   id: string;
   slot: 0 | 1 | 2;
-  gameId: GameId;
-  gameTitle: string;
+  moduleId: ModuleId;
+  moduleTitle: string;
   title: string;
   description: string;
-  targetScore?: number;
-  requireWin?: boolean;
+  targetValue?: number;
+  requireClear?: boolean;
   xpReward: number;
 }
 
-export interface DailyChallengeStatus extends DailyChallengeTemplate {
+export interface DailyTaskStatus extends DailyTaskTemplate {
   completed: boolean;
 }
 
-export interface AchievementDef {
+export interface MilestoneDef {
   id: string;
   title: string;
   description: string;
@@ -96,8 +96,8 @@ export interface AchievementDef {
 
 export interface ProgressionState {
   xp: number;
-  selectedThemeId: ArcadeThemeId;
-  unlockedAchievementIds: string[];
+  selectedThemeId: StudioThemeId;
+  unlockedMilestoneIds: string[];
   dailyDateKey: string;
   completedDailyIds: string[];
 }
@@ -105,156 +105,156 @@ export interface ProgressionState {
 export interface ProgressionUpdateResult {
   nextState: ProgressionState;
   xpGained: number;
-  newlyUnlockedAchievements: AchievementDef[];
-  newlyCompletedChallenges: DailyChallengeTemplate[];
-  newlyUnlockedThemes: ArcadeThemeMeta[];
+  newlyUnlockedMilestones: MilestoneDef[];
+  newlyCompletedTasks: DailyTaskTemplate[];
+  newlyUnlockedThemes: StudioThemeMeta[];
 }
 
-export const PROGRESSION_STORAGE_KEY = 'pavilion_arcade_progression_v1';
-const PROGRESSION_EVENT = 'pavilion-progression-change';
+export const PROGRESSION_STORAGE_KEY = 'studio_progression_v1';
+const PROGRESSION_EVENT = 'studio-progression-change';
 
-const DAILY_SLOT_0: DailyChallengeTemplate[] = [
+const DAILY_SLOT_0: DailyTaskTemplate[] = [
   {
     id: 'd0-iron-orbit',
     slot: 0,
-    gameId: 'iron-orbit',
-    gameTitle: 'Iron Orbit',
-    title: 'Orbital Ace',
-    description: 'Score 900+ points in Iron Orbit.',
-    targetScore: 900,
+    moduleId: 'iron-orbit',
+    moduleTitle: 'Iron Orbit',
+    title: 'Orbital Drift',
+    description: 'Reach 900+ index in Iron Orbit.',
+    targetValue: 900,
     xpReward: 120,
   },
   {
     id: 'd0-sky-ace',
     slot: 0,
-    gameId: 'sky-ace',
-    gameTitle: 'Sky Ace 3D',
-    title: 'Interceptor Wing',
-    description: 'Score 1,000+ points in Sky Ace 3D.',
-    targetScore: 1000,
+    moduleId: 'sky-ace',
+    moduleTitle: 'Sky Vector 3D',
+    title: 'Airspace Sweep',
+    description: 'Reach 1,000+ index in Sky Vector 3D.',
+    targetValue: 1000,
     xpReward: 120,
   },
   {
     id: 'd0-mech-arena',
     slot: 0,
-    gameId: 'mech-arena',
-    gameTitle: 'Mech Arena 3D',
-    title: 'Reactor Striker',
-    description: 'Score 800+ points in Mech Arena 3D.',
-    targetScore: 800,
+    moduleId: 'mech-arena',
+    moduleTitle: 'Titanium Vanguard 3D',
+    title: 'Foundry Output',
+    description: 'Reach 800+ index in Titanium Vanguard 3D.',
+    targetValue: 800,
     xpReward: 120,
   },
   {
     id: 'd0-cinder-leap',
     slot: 0,
-    gameId: 'cinder-leap',
-    gameTitle: 'Cinder Leap',
-    title: 'Rooftop Sprinter',
-    description: 'Reach 500+ points in Cinder Leap.',
-    targetScore: 500,
+    moduleId: 'cinder-leap',
+    moduleTitle: 'Cinder Leap',
+    title: 'Roofline Stride',
+    description: 'Reach 500+ index in Cinder Leap.',
+    targetValue: 500,
     xpReward: 120,
   },
 ];
 
-const DAILY_SLOT_1: DailyChallengeTemplate[] = [
+const DAILY_SLOT_1: DailyTaskTemplate[] = [
   {
     id: 'd1-apex-circuit',
     slot: 1,
-    gameId: 'apex-circuit',
-    gameTitle: 'Apex Circuit',
-    title: 'Track Contender',
-    description: 'Finish an Apex Circuit race.',
-    requireWin: true,
+    moduleId: 'apex-circuit',
+    moduleTitle: 'Apex Circuit',
+    title: 'Track Pass',
+    description: 'Complete an Apex Circuit run.',
+    requireClear: true,
     xpReward: 130,
   },
   {
     id: 'd1-dune-rally',
     slot: 1,
-    gameId: 'dune-rally',
-    gameTitle: 'Dune Rally 3D',
-    title: 'Canyon Dash',
-    description: 'Complete a Dune Rally 3D run.',
-    requireWin: true,
+    moduleId: 'dune-rally',
+    moduleTitle: 'Dune Circuit 3D',
+    title: 'Canyon Pass',
+    description: 'Complete a Dune Circuit 3D run.',
+    requireClear: true,
     xpReward: 130,
   },
   {
     id: 'd1-alpine-slalom',
     slot: 1,
-    gameId: 'alpine-slalom',
-    gameTitle: 'Glacier Downhill 3D',
-    title: 'Slalom Run',
-    description: 'Finish a Glacier Downhill 3D descent.',
-    requireWin: true,
+    moduleId: 'alpine-slalom',
+    moduleTitle: 'Glacier Descent 3D',
+    title: 'Slope Run',
+    description: 'Finish a Glacier Descent 3D pass.',
+    requireClear: true,
     xpReward: 130,
   },
   {
     id: 'd1-harbor-patrol',
     slot: 1,
-    gameId: 'harbor-patrol',
-    gameTitle: 'Crimson Wake 3D',
-    title: 'Open Water Sprint',
-    description: 'Complete a Crimson Wake 3D circuit.',
-    requireWin: true,
+    moduleId: 'harbor-patrol',
+    moduleTitle: 'Crimson Wake 3D',
+    title: 'Harbor Sprint',
+    description: 'Complete a Crimson Wake 3D loop.',
+    requireClear: true,
     xpReward: 130,
   },
 ];
 
-const DAILY_SLOT_2: DailyChallengeTemplate[] = [
+const DAILY_SLOT_2: DailyTaskTemplate[] = [
   {
     id: 'd2-voxel-tower',
     slot: 2,
-    gameId: 'voxel-tower',
-    gameTitle: 'Citadel Siege 3D',
-    title: 'Hold the Keep',
-    description: 'Score 900+ or win in Citadel Siege 3D.',
-    targetScore: 900,
+    moduleId: 'voxel-tower',
+    moduleTitle: 'Citadel Array 3D',
+    title: 'Perimeter Hold',
+    description: 'Reach 900+ or clear Citadel Array 3D.',
+    targetValue: 900,
     xpReward: 140,
   },
   {
     id: 'd2-grand-chess',
     slot: 2,
-    gameId: 'grand-chess',
-    gameTitle: 'Grand Chess',
-    title: 'Checkmate Line',
-    description: 'Win a match in Grand Chess.',
-    requireWin: true,
+    moduleId: 'grand-chess',
+    moduleTitle: 'Grand Board',
+    title: 'Final Sequence',
+    description: 'Complete a clear in Grand Board.',
+    requireClear: true,
     xpReward: 140,
   },
   {
     id: 'd2-four-line',
     slot: 2,
-    gameId: 'four-line',
-    gameTitle: 'Four-Line',
-    title: 'Diagonal Trap',
-    description: 'Win a Four-Line duel.',
-    requireWin: true,
+    moduleId: 'four-line',
+    moduleTitle: 'Four-Line',
+    title: 'Diagonal Link',
+    description: 'Clear a Four-Line session.',
+    requireClear: true,
     xpReward: 140,
   },
   {
     id: 'd2-tilesmith',
     slot: 2,
-    gameId: 'tilesmith',
-    gameTitle: '2048',
+    moduleId: 'tilesmith',
+    moduleTitle: '2048 Matrix',
     title: 'Grid Architect',
-    description: 'Score 600+ in 2048.',
-    targetScore: 600,
+    description: 'Reach 600+ in 2048 Matrix.',
+    targetValue: 600,
     xpReward: 140,
   },
 ];
 
-export const ACHIEVEMENTS: AchievementDef[] = [
-  { id: 'first-run', title: 'Warming Up', description: 'Complete your first arcade session.', xpReward: 50 },
-  { id: 'first-win', title: 'Trophy Shelf', description: 'Claim your first game victory.', xpReward: 80 },
-  { id: 'hat-trick', title: 'Winning Streak', description: 'Earn 3 total victories across the arcade.', xpReward: 110 },
-  { id: 'explorer-5', title: 'Arcade Tourist', description: 'Log sessions in 5 different games.', xpReward: 100 },
-  { id: 'explorer-12', title: 'All-Terrain Pilot', description: 'Log sessions in 12 different games.', xpReward: 160 },
-  { id: 'orbit-ace', title: 'Orbital Ace', description: 'Score 1,500+ points or win in Iron Orbit.', xpReward: 130 },
-  { id: 'apex-podium', title: 'Apex Contender', description: 'Complete a victorious race in Apex Circuit.', xpReward: 130 },
-  { id: 'citadel-warden', title: 'Citadel Warden', description: 'Score 1,200+ or defend the keep in Citadel Siege 3D.', xpReward: 130 },
-  { id: 'chess-tactician', title: 'Grand Tactician', description: 'Win a match in Grand Chess.', xpReward: 140 },
-  { id: 'daily-finisher', title: 'Daily Challenger', description: 'Complete any Daily Challenge.', xpReward: 90 },
-  { id: 'daily-sweep', title: 'Daily Clean Sweep', description: 'Complete all 3 Daily Challenges in one day.', xpReward: 180 },
-  { id: 'veteran-15', title: 'Arcade Veteran', description: 'Complete 15 total arcade sessions.', xpReward: 150 },
+export const MILESTONES: MilestoneDef[] = [
+  { id: 'first-run', title: 'Initial Calibration', description: 'Complete your first studio session.', xpReward: 50 },
+  { id: 'first-clear', title: 'Clean Pass', description: 'Record your first module clear.', xpReward: 80 },
+  { id: 'triple-clear', title: 'Consistent Run', description: 'Record 3 total clears across the studio.', xpReward: 110 },
+  { id: 'explorer-5', title: 'Multi-Unit Check', description: 'Log sessions in 5 different modules.', xpReward: 100 },
+  { id: 'explorer-12', title: 'Full Sweep', description: 'Log sessions in 12 different modules.', xpReward: 160 },
+  { id: 'orbit-ace', title: 'Orbital Drift', description: 'Reach 1,500+ index or clear Iron Orbit.', xpReward: 130 },
+  { id: 'apex-podium', title: 'Apex Pace', description: 'Complete a clear run in Apex Circuit.', xpReward: 130 },
+  { id: 'citadel-warden', title: 'Array Warden', description: 'Reach 1,200+ or clear Citadel Array 3D.', xpReward: 130 },
+  { id: 'board-tactician', title: 'Board Tactician', description: 'Clear a session in Grand Board.', xpReward: 140 },
+  { id: 'daily-finisher', title: 'Daily Check', description: 'Complete any Daily Brief task.', xpReward: 90 },
+  { id: 'daily-sweep', title: 'Full Brief', description: 'Complete all 3 Daily Brief tasks in one day.', xpReward: 180 },
+  { id: 'veteran-15', title: 'Senior Operator', description: 'Complete 15 total studio sessions.', xpReward: 150 },
 ];
 
 export function getTodayDateKey(date: Date = new Date()): string {
@@ -273,7 +273,7 @@ function hashDateKey(dateKey: string): number {
   return Math.abs(h);
 }
 
-export function getDailyChallengesForDate(dateKey: string = getTodayDateKey()): DailyChallengeTemplate[] {
+export function getDailyTasksForDate(dateKey: string = getTodayDateKey()): DailyTaskTemplate[] {
   const seed = hashDateKey(dateKey);
   return [
     DAILY_SLOT_0[seed % DAILY_SLOT_0.length],
@@ -286,7 +286,7 @@ export function createInitialProgression(dateKey: string = getTodayDateKey()): P
   return {
     xp: 0,
     selectedThemeId: 'classic-amber',
-    unlockedAchievementIds: [],
+    unlockedMilestoneIds: [],
     dailyDateKey: dateKey,
     completedDailyIds: [],
   };
@@ -311,14 +311,14 @@ export function loadProgression(dateKey: string = getTodayDateKey()): Progressio
     const raw = window.localStorage.getItem(PROGRESSION_STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<ProgressionState>;
-    const validTheme = ARCADE_THEMES.some((t) => t.id === parsed.selectedThemeId)
-      ? (parsed.selectedThemeId as ArcadeThemeId)
+    const validTheme = STUDIO_THEMES.some((t) => t.id === parsed.selectedThemeId)
+      ? (parsed.selectedThemeId as StudioThemeId)
       : 'classic-amber';
     const loaded: ProgressionState = {
       xp: Math.max(0, Math.round(Number(parsed.xp) || 0)),
       selectedThemeId: validTheme,
-      unlockedAchievementIds: Array.isArray(parsed.unlockedAchievementIds)
-        ? parsed.unlockedAchievementIds.filter((id): id is string => typeof id === 'string')
+      unlockedMilestoneIds: Array.isArray(parsed.unlockedMilestoneIds)
+        ? parsed.unlockedMilestoneIds.filter((id): id is string => typeof id === 'string')
         : [],
       dailyDateKey: typeof parsed.dailyDateKey === 'string' ? parsed.dailyDateKey : dateKey,
       completedDailyIds: Array.isArray(parsed.completedDailyIds)
@@ -341,119 +341,119 @@ export function saveProgression(state: ProgressionState): void {
   window.dispatchEvent(new CustomEvent<ProgressionState>(PROGRESSION_EVENT, { detail: state }));
 }
 
-export function isThemeUnlocked(themeId: ArcadeThemeId, xp: number): boolean {
-  const found = ARCADE_THEMES.find((t) => t.id === themeId);
+export function isThemeUnlocked(themeId: StudioThemeId, xp: number): boolean {
+  const found = STUDIO_THEMES.find((t) => t.id === themeId);
   if (!found) return false;
-  return xp >= found.unlockXp;
+  return xp >= found.unlockPoints;
 }
 
-export function getUnlockedThemes(xp: number): ArcadeThemeMeta[] {
-  return ARCADE_THEMES.filter((t) => xp >= t.unlockXp);
+export function getUnlockedThemes(xp: number): StudioThemeMeta[] {
+  return STUDIO_THEMES.filter((t) => xp >= t.unlockPoints);
 }
 
-export function getArcadeThemeById(themeId: ArcadeThemeId): ArcadeThemeMeta {
-  return ARCADE_THEMES.find((t) => t.id === themeId) ?? ARCADE_THEMES[0];
+export function getStudioThemeById(themeId: StudioThemeId): StudioThemeMeta {
+  return STUDIO_THEMES.find((t) => t.id === themeId) ?? STUDIO_THEMES[0];
 }
 
-export function getRankForXp(xp: number): { level: number; title: string; nextLevelXp: number | null } {
-  if (xp >= 1200) return { level: 6, title: 'Arcade Legend', nextLevelXp: null };
-  if (xp >= 800) return { level: 5, title: 'Grandmaster', nextLevelXp: 1200 };
-  if (xp >= 500) return { level: 4, title: 'Veteran Ace', nextLevelXp: 800 };
-  if (xp >= 280) return { level: 3, title: 'Challenger', nextLevelXp: 500 };
-  if (xp >= 120) return { level: 2, title: 'Contender', nextLevelXp: 280 };
-  return { level: 1, title: 'Rookie', nextLevelXp: 120 };
+export function getTierForPoints(xp: number): { level: number; title: string; nextLevelXp: number | null } {
+  if (xp >= 1200) return { level: 6, title: 'Principal', nextLevelXp: null };
+  if (xp >= 800) return { level: 5, title: 'Fellow', nextLevelXp: 1200 };
+  if (xp >= 500) return { level: 4, title: 'Lead', nextLevelXp: 800 };
+  if (xp >= 280) return { level: 3, title: 'Specialist', nextLevelXp: 500 };
+  if (xp >= 120) return { level: 2, title: 'Associate', nextLevelXp: 280 };
+  return { level: 1, title: 'Apprentice', nextLevelXp: 120 };
 }
 
-export function applyArcadeAccentTheme(themeId: ArcadeThemeId): void {
+export function applyStudioAccentTheme(themeId: StudioThemeId): void {
   if (typeof document === 'undefined') return;
-  const theme = getArcadeThemeById(themeId);
+  const theme = getStudioThemeById(themeId);
   const root = document.documentElement;
-  root.style.setProperty('--arcade-accent', theme.accentHex);
-  root.style.setProperty('--arcade-accent-hover', theme.hoverHex);
-  root.style.setProperty('--arcade-accent-contrast', theme.contrastHex);
-  root.style.setProperty('--arcade-accent-text-light', theme.lightTextHex);
+  root.style.setProperty('--studio-accent', theme.accentHex);
+  root.style.setProperty('--studio-accent-hover', theme.hoverHex);
+  root.style.setProperty('--studio-accent-contrast', theme.contrastHex);
+  root.style.setProperty('--studio-accent-text-light', theme.lightTextHex);
 }
 
 export function evaluateProgressionRun(
   prevRaw: ProgressionState,
-  records: ArcadeRecords,
-  run: { gameId: GameId; score: number; won: boolean },
+  records: ModuleRecords,
+  run: { moduleId: ModuleId; value: number; cleared: boolean },
   dateKey: string = getTodayDateKey()
 ): ProgressionUpdateResult {
   const prev = normalizeProgressionForDate(prevRaw, dateKey);
   const prevThemes = new Set(getUnlockedThemes(prev.xp).map((t) => t.id));
-  const unlockedSet = new Set(prev.unlockedAchievementIds);
+  const unlockedSet = new Set(prev.unlockedMilestoneIds);
   const dailyDoneSet = new Set(prev.completedDailyIds);
 
-  let xpGained = run.won ? 85 : 40;
-  const newlyCompletedChallenges: DailyChallengeTemplate[] = [];
-  const newlyUnlockedAchievements: AchievementDef[] = [];
+  let xpGained = run.cleared ? 85 : 40;
+  const newlyCompletedTasks: DailyTaskTemplate[] = [];
+  const newlyUnlockedMilestones: MilestoneDef[] = [];
 
-  const todaysChallenges = getDailyChallengesForDate(dateKey);
-  for (const ch of todaysChallenges) {
+  const todaysTasks = getDailyTasksForDate(dateKey);
+  for (const ch of todaysTasks) {
     if (dailyDoneSet.has(ch.id)) continue;
-    if (ch.gameId !== run.gameId) continue;
-    const scoreHit = ch.targetScore !== undefined && run.score >= ch.targetScore;
-    const winHit = ch.requireWin === true && run.won;
-    if (scoreHit || winHit || (ch.targetScore !== undefined && run.won && run.score > 0)) {
+    if (ch.moduleId !== run.moduleId) continue;
+    const valueHit = ch.targetValue !== undefined && run.value >= ch.targetValue;
+    const clearHit = ch.requireClear === true && run.cleared;
+    if (valueHit || clearHit || (ch.targetValue !== undefined && run.cleared && run.value > 0)) {
       dailyDoneSet.add(ch.id);
-      newlyCompletedChallenges.push(ch);
+      newlyCompletedTasks.push(ch);
       xpGained += ch.xpReward;
     }
   }
 
-  let totalPlays = 0;
-  let totalWins = 0;
-  let distinctGamesPlayed = 0;
+  let totalRuns = 0;
+  let totalClears = 0;
+  let distinctModulesRun = 0;
   for (const r of Object.values(records)) {
-    totalPlays += r.plays;
-    totalWins += r.wins;
-    if (r.plays > 0) distinctGamesPlayed++;
+    totalRuns += r.runs;
+    totalClears += r.clears;
+    if (r.runs > 0) distinctModulesRun++;
   }
 
-  const checkAchievement = (id: string, condition: boolean) => {
+  const checkMilestone = (id: string, condition: boolean) => {
     if (!condition || unlockedSet.has(id)) return;
-    const def = ACHIEVEMENTS.find((a) => a.id === id);
+    const def = MILESTONES.find((a) => a.id === id);
     if (!def) return;
     unlockedSet.add(id);
-    newlyUnlockedAchievements.push(def);
+    newlyUnlockedMilestones.push(def);
     xpGained += def.xpReward;
   };
 
-  checkAchievement('first-run', totalPlays >= 1);
-  checkAchievement('first-win', totalWins >= 1);
-  checkAchievement('hat-trick', totalWins >= 3);
-  checkAchievement('explorer-5', distinctGamesPlayed >= 5);
-  checkAchievement('explorer-12', distinctGamesPlayed >= 12);
-  checkAchievement(
+  checkMilestone('first-run', totalRuns >= 1);
+  checkMilestone('first-clear', totalClears >= 1);
+  checkMilestone('triple-clear', totalClears >= 3);
+  checkMilestone('explorer-5', distinctModulesRun >= 5);
+  checkMilestone('explorer-12', distinctModulesRun >= 12);
+  checkMilestone(
     'orbit-ace',
-    (run.gameId === 'iron-orbit' && (run.score >= 1500 || run.won)) ||
-      records['iron-orbit'].bestScore >= 1500 ||
-      records['iron-orbit'].wins >= 1
+    (run.moduleId === 'iron-orbit' && (run.value >= 1500 || run.cleared)) ||
+      records['iron-orbit'].bestValue >= 1500 ||
+      records['iron-orbit'].clears >= 1
   );
-  checkAchievement(
+  checkMilestone(
     'apex-podium',
-    (run.gameId === 'apex-circuit' && run.won) || records['apex-circuit'].wins >= 1
+    (run.moduleId === 'apex-circuit' && run.cleared) || records['apex-circuit'].clears >= 1
   );
-  checkAchievement(
+  checkMilestone(
     'citadel-warden',
-    (run.gameId === 'voxel-tower' && (run.score >= 1200 || run.won)) ||
-      records['voxel-tower'].bestScore >= 1200 ||
-      records['voxel-tower'].wins >= 1
+    (run.moduleId === 'voxel-tower' && (run.value >= 1200 || run.cleared)) ||
+      records['voxel-tower'].bestValue >= 1200 ||
+      records['voxel-tower'].clears >= 1
   );
-  checkAchievement(
-    'chess-tactician',
-    (run.gameId === 'grand-chess' && run.won) || records['grand-chess'].wins >= 1
+  checkMilestone(
+    'board-tactician',
+    (run.moduleId === 'grand-chess' && run.cleared) || records['grand-chess'].clears >= 1
   );
-  checkAchievement('daily-finisher', dailyDoneSet.size >= 1);
-  checkAchievement('daily-sweep', dailyDoneSet.size >= 3);
-  checkAchievement('veteran-15', totalPlays >= 15);
+  checkMilestone('daily-finisher', dailyDoneSet.size >= 1);
+  checkMilestone('daily-sweep', dailyDoneSet.size >= 3);
+  checkMilestone('veteran-15', totalRuns >= 15);
 
   const nextXp = prev.xp + xpGained;
   const nextState: ProgressionState = {
     xp: nextXp,
     selectedThemeId: isThemeUnlocked(prev.selectedThemeId, nextXp) ? prev.selectedThemeId : 'classic-amber',
-    unlockedAchievementIds: Array.from(unlockedSet),
+    unlockedMilestoneIds: Array.from(unlockedSet),
     dailyDateKey: dateKey,
     completedDailyIds: Array.from(dailyDoneSet),
   };
@@ -463,8 +463,8 @@ export function evaluateProgressionRun(
   return {
     nextState,
     xpGained,
-    newlyUnlockedAchievements,
-    newlyCompletedChallenges,
+    newlyUnlockedMilestones,
+    newlyCompletedTasks,
     newlyUnlockedThemes,
   };
 }

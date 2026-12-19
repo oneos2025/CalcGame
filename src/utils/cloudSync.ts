@@ -20,20 +20,20 @@ import {
   where,
 } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
-import { ArcadeRecords, createEmptyRecords, GameId, GameRecord, TIME_TRIAL_GAMES } from './scores';
+import { createEmptyRecords, ModuleId, ModuleRecord, ModuleRecords, TIMED_MODULES } from './metrics';
 
-export interface LeaderboardRow {
+export interface BenchmarkRow {
   entryId: string;
-  gameId: GameId;
+  moduleId: ModuleId;
   uid: string;
-  playerName: string;
-  bestScore: number;
+  memberName: string;
+  bestValue: number;
   bestTimeMs: number;
-  plays: number;
-  wins: number;
+  runs: number;
+  clears: number;
 }
 
-const ALL_GAME_IDS: GameId[] = [
+const ALL_MODULE_IDS: ModuleId[] = [
   'iron-orbit',
   'cinder-leap',
   'tilesmith',
@@ -60,9 +60,9 @@ const ALL_GAME_IDS: GameId[] = [
   'star-trench',
 ];
 
-export function sanitizePlayerName(user: User | null): string {
-  const raw = user?.displayName?.trim() || 'Player';
-  return raw.slice(0, 40) || 'Player';
+export function sanitizeOperatorName(user: User | null): string {
+  const raw = user?.displayName?.trim() || 'Operator';
+  return raw.slice(0, 40) || 'Operator';
 }
 
 export function formatAuthError(err: unknown): string {
@@ -134,49 +134,58 @@ function clampInt(n: unknown, max: number): number {
   return clamped === 0 ? 0 : clamped;
 }
 
-function toFirestoreRecords(records: ArcadeRecords): Record<
-  GameId,
+// Preserves existing Firestore document schema field names for live DB compatibility.
+function toFirestoreRecords(records: ModuleRecords): Record<
+  ModuleId,
   { bestScore: number; bestTimeMs: number; plays: number; wins: number; lastPlayedAt: string }
 > {
   const out = {} as Record<
-    GameId,
+    ModuleId,
     { bestScore: number; bestTimeMs: number; plays: number; wins: number; lastPlayedAt: string }
   >;
-  for (const id of ALL_GAME_IDS) {
+  for (const id of ALL_MODULE_IDS) {
     const r = records[id];
     out[id] = {
-      bestScore: clampInt(r?.bestScore, 100_000_000),
+      bestScore: clampInt(r?.bestValue, 100_000_000),
       bestTimeMs: clampInt(r?.bestTimeMs ?? 0, 36_000_000),
-      plays: clampInt(r?.plays, 100_000),
-      wins: clampInt(r?.wins, 100_000),
-      lastPlayedAt: (r?.lastPlayedAt ?? '').slice(0, 40),
+      plays: clampInt(r?.runs, 100_000),
+      wins: clampInt(r?.clears, 100_000),
+      lastPlayedAt: (r?.lastRunAt ?? '').slice(0, 40),
     };
   }
   return out;
 }
 
-function fromFirestoreRecords(raw: Record<string, Partial<GameRecord>> | undefined): ArcadeRecords {
+interface RawRemoteRecord {
+  bestScore?: number;
+  bestTimeMs?: number;
+  plays?: number;
+  wins?: number;
+  lastPlayedAt?: string | null;
+}
+
+function fromFirestoreRecords(raw: Record<string, RawRemoteRecord> | undefined): ModuleRecords {
   const base = createEmptyRecords();
   if (!raw) return base;
-  for (const id of ALL_GAME_IDS) {
+  for (const id of ALL_MODULE_IDS) {
     const item = raw[id];
     if (!item || typeof item !== 'object') continue;
     const rawTime = item.bestTimeMs;
     base[id] = {
-      bestScore: clampInt(item.bestScore, 100_000_000),
+      bestValue: clampInt(item.bestScore, 100_000_000),
       bestTimeMs:
         typeof rawTime === 'number' && Number.isFinite(rawTime) && rawTime > 0 ? Math.round(rawTime) : null,
-      plays: clampInt(item.plays, 100_000),
-      wins: clampInt(item.wins, 100_000),
-      lastPlayedAt: item.lastPlayedAt ? String(item.lastPlayedAt) : null,
+      runs: clampInt(item.plays, 100_000),
+      clears: clampInt(item.wins, 100_000),
+      lastRunAt: item.lastPlayedAt ? String(item.lastPlayedAt) : null,
     };
   }
   return base;
 }
 
-export function mergeArcadeRecords(local: ArcadeRecords, remote: ArcadeRecords): ArcadeRecords {
+export function mergeModuleRecords(local: ModuleRecords, remote: ModuleRecords): ModuleRecords {
   const merged = createEmptyRecords();
-  for (const id of ALL_GAME_IDS) {
+  for (const id of ALL_MODULE_IDS) {
     const l = local[id];
     const r = remote[id];
     const lTime = l.bestTimeMs && l.bestTimeMs > 0 ? l.bestTimeMs : null;
@@ -184,22 +193,22 @@ export function mergeArcadeRecords(local: ArcadeRecords, remote: ArcadeRecords):
     const bestTimeMs =
       lTime !== null && rTime !== null ? Math.min(lTime, rTime) : lTime ?? rTime;
 
-    const lDate = l.lastPlayedAt ? Date.parse(l.lastPlayedAt) : 0;
-    const rDate = r.lastPlayedAt ? Date.parse(r.lastPlayedAt) : 0;
+    const lDate = l.lastRunAt ? Date.parse(l.lastRunAt) : 0;
+    const rDate = r.lastRunAt ? Date.parse(r.lastRunAt) : 0;
 
     merged[id] = {
-      bestScore: Math.max(l.bestScore, r.bestScore),
+      bestValue: Math.max(l.bestValue, r.bestValue),
       bestTimeMs,
-      plays: Math.max(l.plays, r.plays),
-      wins: Math.max(l.wins, r.wins),
-      lastPlayedAt:
-        rDate > lDate ? r.lastPlayedAt : l.lastPlayedAt ?? r.lastPlayedAt ?? null,
+      runs: Math.max(l.runs, r.runs),
+      clears: Math.max(l.clears, r.clears),
+      lastRunAt:
+        rDate > lDate ? r.lastRunAt : l.lastRunAt ?? r.lastRunAt ?? null,
     };
   }
   return merged;
 }
 
-// Serialize per-uid sync mutations to avoid concurrent auth/gameplay read-then-write races
+// Serialize per-uid sync mutations to avoid concurrent read-then-write races
 const userSyncQueues = new Map<string, Promise<unknown>>();
 
 function enqueueUserSync<T>(uid: string, task: () => Promise<T>): Promise<T> {
@@ -211,11 +220,11 @@ function enqueueUserSync<T>(uid: string, task: () => Promise<T>): Promise<T> {
 }
 
 function summarizeTotals(
-  fsRecords: Record<GameId, { plays: number; wins: number }>
+  fsRecords: Record<ModuleId, { plays: number; wins: number }>
 ): { totalPlays: number; totalWins: number } {
   let totalPlays = 0;
   let totalWins = 0;
-  for (const id of ALL_GAME_IDS) {
+  for (const id of ALL_MODULE_IDS) {
     totalPlays += fsRecords[id].plays;
     totalWins += fsRecords[id].wins;
   }
@@ -227,8 +236,8 @@ function summarizeTotals(
 
 async function upsertUserProgressDoc(
   user: User,
-  localRecords: ArcadeRecords
-): Promise<ArcadeRecords> {
+  localRecords: ModuleRecords
+): Promise<ModuleRecords> {
   const path = `user_progress/${user.uid}`;
   const ref = doc(db, 'user_progress', user.uid);
 
@@ -240,12 +249,12 @@ async function upsertUserProgressDoc(
 
       const snap = await tx.get(ref);
       const remoteRecords = snap.exists()
-        ? fromFirestoreRecords((snap.data() as { records?: Record<string, Partial<GameRecord>> }).records)
+        ? fromFirestoreRecords((snap.data() as { records?: Record<string, RawRemoteRecord> }).records)
         : createEmptyRecords();
-      const merged = mergeArcadeRecords(localRecords, remoteRecords);
+      const merged = mergeModuleRecords(localRecords, remoteRecords);
       const fsRecords = toFirestoreRecords(merged);
       const { totalPlays, totalWins } = summarizeTotals(fsRecords);
-      const displayName = sanitizePlayerName(auth.currentUser ?? user);
+      const displayName = sanitizeOperatorName(auth.currentUser ?? user);
 
       if (snap.exists()) {
         tx.update(ref, {
@@ -273,15 +282,15 @@ async function upsertUserProgressDoc(
   }
 }
 
-async function upsertLeaderboardEntryDoc(
+async function upsertBenchmarkEntryDoc(
   user: User,
-  gameId: GameId,
-  rec: GameRecord
+  moduleId: ModuleId,
+  rec: ModuleRecord
 ): Promise<void> {
-  if (rec.plays <= 0 && rec.bestScore <= 0 && !(rec.bestTimeMs && rec.bestTimeMs > 0)) {
+  if (rec.runs <= 0 && rec.bestValue <= 0 && !(rec.bestTimeMs && rec.bestTimeMs > 0)) {
     return;
   }
-  const entryId = `${gameId}__${user.uid}`;
+  const entryId = `${moduleId}__${user.uid}`;
   const path = `leaderboard_entries/${entryId}`;
   const ref = doc(db, 'leaderboard_entries', entryId);
 
@@ -292,11 +301,11 @@ async function upsertLeaderboardEntryDoc(
       }
       const snap = await tx.get(ref);
       const payload = {
-        playerName: sanitizePlayerName(auth.currentUser ?? user),
-        bestScore: clampInt(rec.bestScore, 100_000_000),
+        playerName: sanitizeOperatorName(auth.currentUser ?? user),
+        bestScore: clampInt(rec.bestValue, 100_000_000),
         bestTimeMs: clampInt(rec.bestTimeMs ?? 0, 36_000_000),
-        plays: clampInt(rec.plays, 100_000),
-        wins: clampInt(rec.wins, 100_000),
+        plays: clampInt(rec.runs, 100_000),
+        wins: clampInt(rec.clears, 100_000),
         updatedAt: serverTimestamp(),
       };
 
@@ -305,7 +314,7 @@ async function upsertLeaderboardEntryDoc(
       } else {
         tx.set(ref, {
           entryId,
-          gameId,
+          gameId: moduleId,
           uid: user.uid,
           ...payload,
           createdAt: serverTimestamp(),
@@ -319,28 +328,27 @@ async function upsertLeaderboardEntryDoc(
 
 export async function syncUserProgressOnLogin(
   user: User,
-  localRecords: ArcadeRecords
-): Promise<ArcadeRecords> {
+  localRecords: ModuleRecords
+): Promise<ModuleRecords> {
   return enqueueUserSync(user.uid, async () => {
     const merged = await upsertUserProgressDoc(user, localRecords);
 
-    // Publish any existing non-zero game stats to the global leaderboard
     await Promise.all(
-      ALL_GAME_IDS.map((id) => upsertLeaderboardEntryDoc(user, id, merged[id]))
+      ALL_MODULE_IDS.map((id) => upsertBenchmarkEntryDoc(user, id, merged[id]))
     );
 
     return merged;
   });
 }
 
-export async function syncGameOutcomeToCloud(
+export async function syncModuleOutcomeToCloud(
   user: User,
-  gameId: GameId,
-  records: ArcadeRecords
+  moduleId: ModuleId,
+  records: ModuleRecords
 ): Promise<void> {
   return enqueueUserSync(user.uid, async () => {
     const merged = await upsertUserProgressDoc(user, records);
-    await upsertLeaderboardEntryDoc(user, gameId, merged[gameId]);
+    await upsertBenchmarkEntryDoc(user, moduleId, merged[moduleId]);
   });
 }
 
@@ -357,8 +365,8 @@ export async function resetUserCloudProgress(user: User): Promise<void> {
     }
 
     await Promise.all(
-      ALL_GAME_IDS.map(async (gid) => {
-        const entryId = `${gid}__${user.uid}`;
+      ALL_MODULE_IDS.map(async (mid) => {
+        const entryId = `${mid}__${user.uid}`;
         const entryRef = doc(db, 'leaderboard_entries', entryId);
         try {
           const snap = await getDoc(entryRef);
@@ -373,19 +381,42 @@ export async function resetUserCloudProgress(user: User): Promise<void> {
   });
 }
 
-export async function fetchLeaderboardForGame(gameId: GameId): Promise<LeaderboardRow[]> {
+interface RawBenchmarkDoc {
+  entryId: string;
+  gameId: ModuleId;
+  uid: string;
+  playerName: string;
+  bestScore: number;
+  bestTimeMs: number;
+  plays: number;
+  wins: number;
+}
+
+export async function fetchBenchmarksForModule(moduleId: ModuleId): Promise<BenchmarkRow[]> {
   const path = 'leaderboard_entries';
   try {
     const q = query(
       collection(db, path),
-      where('gameId', '==', gameId),
+      where('gameId', '==', moduleId),
       limit(100)
     );
     const snap = await getDocs(q);
-    const rows: LeaderboardRow[] = snap.docs.map((d) => d.data() as LeaderboardRow);
+    const rows: BenchmarkRow[] = snap.docs.map((d) => {
+      const raw = d.data() as RawBenchmarkDoc;
+      return {
+        entryId: raw.entryId,
+        moduleId: raw.gameId,
+        uid: raw.uid,
+        memberName: raw.playerName || 'Operator',
+        bestValue: Number(raw.bestScore) || 0,
+        bestTimeMs: Number(raw.bestTimeMs) || 0,
+        runs: Number(raw.plays) || 0,
+        clears: Number(raw.wins) || 0,
+      };
+    });
 
     rows.sort((a, b) => {
-      if (TIME_TRIAL_GAMES.has(gameId)) {
+      if (TIMED_MODULES.has(moduleId)) {
         const aHasTime = a.bestTimeMs > 0;
         const bHasTime = b.bestTimeMs > 0;
         if (aHasTime && bHasTime && a.bestTimeMs !== b.bestTimeMs) {
@@ -393,7 +424,7 @@ export async function fetchLeaderboardForGame(gameId: GameId): Promise<Leaderboa
         }
         if (aHasTime !== bHasTime) return aHasTime ? -1 : 1;
       }
-      return b.bestScore - a.bestScore || b.wins - a.wins || a.plays - b.plays;
+      return b.bestValue - a.bestValue || b.clears - a.clears || a.runs - b.runs;
     });
 
     return rows.slice(0, 25);

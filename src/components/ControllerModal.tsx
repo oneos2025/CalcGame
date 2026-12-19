@@ -13,12 +13,12 @@ interface ControllerModalProps {
 
 const MAPPINGS: { input: string; action: string }[] = [
   { input: 'Left Stick / D-Pad', action: 'Steer, Move, Tilt, Aim Pitch/Roll, Navigate Hub' },
-  { input: 'Right Stick', action: 'Manual Turret / Crosshair Aim (Tanks, Mechs, Orbit)' },
-  { input: 'ZR / A Button', action: 'Throttle / Fire / Jump / Putt / Drop / Launch Game' },
-  { input: 'ZL / B Button', action: 'Brake / Air Dash / Boost / Barrel Roll / Back' },
-  { input: 'Y / X Buttons', action: '3D Rotate / Undo / Secondary Fire / Game Ranks' },
-  { input: 'L / R Bumpers', action: 'Spin Hook / Orbit Camera / Cycle Hub Category' },
-  { input: '+ (Plus) / - (Minus)', action: 'Pause / Resume (+) · Restart Run (-)' },
+  { input: 'Right Stick', action: 'Manual Turret / Crosshair Aim' },
+  { input: 'ZR / A Button', action: 'Throttle / Trigger / Jump / Putt / Drop / Open Module' },
+  { input: 'ZL / B Button', action: 'Brake / Dash / Boost / Roll / Back' },
+  { input: 'Y / X Buttons', action: '3D Rotate / Undo / Secondary / Benchmarks' },
+  { input: 'L / R Bumpers', action: 'Spin Hook / Orbit Camera / Cycle Category' },
+  { input: '+ (Plus) / - (Minus)', action: 'Pause / Resume (+) · Reset Run (-)' },
 ];
 
 export function ControllerModal({ open, onClose }: ControllerModalProps) {
@@ -237,7 +237,7 @@ export function ControllerModal({ open, onClose }: ControllerModalProps) {
             <thead>
               <tr className="bg-slate-50 dark:bg-[#0E1219] border-b border-slate-200 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400">
                 <th className="py-2 px-3">Switch Pro Input</th>
-                <th className="py-2 px-3">Game &amp; Hub Control</th>
+                <th className="py-2 px-3">Module &amp; Hub Control</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-white/8">

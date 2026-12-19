@@ -13,14 +13,14 @@ export type SoundEffect =
   | 'merge'
   | 'drop'
   | 'win'
-  | 'gameover'
+  | 'end'
   | 'telegraph'
   | 'lap';
 
 export type MusicTheme = 'hub' | 'action' | 'racing' | 'strategy' | 'boss';
 
-const MUTE_STORAGE_KEY = 'pavilion_arcade_muted_v1';
-const MUSIC_STORAGE_KEY = 'pavilion_arcade_music_v1';
+const MUTE_STORAGE_KEY = 'studio_muted_v1';
+const MUSIC_STORAGE_KEY = 'studio_music_v1';
 
 interface ThemePattern {
   stepMs: number;
@@ -371,7 +371,7 @@ class SoundEngine {
         playTone(659, 659, 0.14, 'triangle', 0.09, 0.2);
         playTone(880, 880, 0.26, 'triangle', 0.09, 0.32);
         break;
-      case 'gameover':
+      case 'end':
         playTone(340, 240, 0.16, 'sawtooth', 0.07, 0);
         playTone(240, 130, 0.28, 'sawtooth', 0.07, 0.14);
         break;

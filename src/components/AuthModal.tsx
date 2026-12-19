@@ -19,7 +19,7 @@ type AuthMode = 'signin' | 'signup';
 
 export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
   const [mode, setMode] = useState<AuthMode>('signin');
-  const [playerName, setPlayerName] = useState('');
+  const [operatorName, setOperatorName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -79,7 +79,7 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
     try {
       const user =
         mode === 'signup'
-          ? await signUpWithEmailPassword(email, password, playerName)
+          ? await signUpWithEmailPassword(email, password, operatorName)
           : await signInWithEmailPassword(email, password);
       await onAuthenticated(user);
       setPassword('');
@@ -120,10 +120,10 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
         <div className="flex items-start justify-between gap-3 mb-4">
           <div>
             <h2 id="auth-modal-title" className="font-display text-xl font-bold text-slate-900 dark:text-white">
-              {mode === 'signin' ? 'Sign in to Sync Progress' : 'Create Player Account'}
+              {mode === 'signin' ? 'Sign in to Sync Progress' : 'Create Studio Account'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Save scores across all 24 games, join leaderboards, and play online multiplayer &amp; Score Duels.
+              Sync progress across all 24 modules, view benchmarks, and open shared Rooms &amp; Pair sessions.
             </p>
           </div>
           <button
@@ -218,19 +218,19 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
         <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-3">
           {mode === 'signup' && (
             <div>
-              <label htmlFor="auth-player-name" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Player Name
+              <label htmlFor="auth-operator-name" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Display Name
               </label>
               <div className="relative">
                 <UserIcon className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
                 <input
-                  id="auth-player-name"
+                  id="auth-operator-name"
                   type="text"
-                  value={playerName}
-                  onChange={(e) => setPlayerName(e.target.value)}
+                  value={operatorName}
+                  onChange={(e) => setOperatorName(e.target.value)}
                   maxLength={40}
                   autoComplete="nickname"
-                  placeholder="Leaderboard nickname"
+                  placeholder="Studio display name"
                   className="w-full pl-9 pr-3 py-2 bg-[#F8FAFC] border border-slate-300 text-slate-900 placeholder:text-slate-400 dark:bg-[#0E1219] dark:border-white/15 rounded-lg text-xs dark:text-white dark:placeholder:text-slate-500 focus:outline-none focus:border-amber-500 dark:focus:border-amber-400"
                 />
               </div>

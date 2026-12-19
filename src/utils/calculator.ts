@@ -165,7 +165,7 @@ export function inputOperator(state: CalculatorState, op: BinaryOperator): Calcu
 export function inputEquals(state: CalculatorState): CalculatorState {
   if (state.hasError) return state;
 
-  // Secret calculator unlock code: typing 2048 and pressing '=' opens the full-screen Game Hub
+  // Secret calculator unlock code: typing 2048 and pressing '=' opens the hidden Studio Hub
   if (state.pendingOp === null && state.display === '2048') {
     const entry: TapeEntry = {
       id: state.nextTapeId,
