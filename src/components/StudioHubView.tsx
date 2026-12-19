@@ -17,6 +17,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  Sparkles,
   Sun,
   Swords,
   Target,
@@ -40,10 +41,13 @@ import { ModuleId, ModuleRecords, TIMED_MODULES } from '../utils/metrics';
 import {
   getDailyTasksForDate,
   getTierForPoints,
+  isModifierUnlocked,
   isThemeUnlocked,
   MILESTONES,
   ProgressionState,
+  STUDIO_MODIFIERS,
   STUDIO_THEMES,
+  StudioModifierId,
   StudioThemeId,
 } from '../utils/progression';
 import { buildRoomInviteUrl } from '../utils/roomLogic';
@@ -73,6 +77,7 @@ interface StudioHubViewProps {
     mode: 'board' | 'turn_2p' | 'score_duel'
   ) => void;
   onSelectTheme: (themeId: StudioThemeId) => void;
+  onSelectModifier: (modifierId: StudioModifierId) => void;
   onResetRecords: () => void;
   onBackToCalculator: () => void;
 }
@@ -135,6 +140,7 @@ export function StudioHubView({
   onLaunchModule,
   onLaunchSharedRoom,
   onSelectTheme,
+  onSelectModifier,
   onResetRecords,
   onBackToCalculator,
 }: StudioHubViewProps) {
@@ -778,6 +784,71 @@ export function StudioHubView({
                     </button>
                   );
                 })}
+              </div>
+            </div>
+
+            {/* Unlockable Studio Modifiers & Stage Packs */}
+            <div className="mt-3 rounded-xl bg-white border border-slate-200 dark:bg-[#131822] dark:border-white/10 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  <Sparkles className="w-4 h-4 studio-accent-text" aria-hidden="true" />
+                  <span>Studio Modifiers &amp; Stage Packs</span>
+                </div>
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  Active modifier scales non-timed index &amp; points · Master Stage Pack unlocks at 500 pts
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                {STUDIO_MODIFIERS.map((mod) => {
+                  const unlocked = isModifierUnlocked(mod.id, progression.xp);
+                  const active = progression.selectedModifierId === mod.id;
+                  return (
+                    <button
+                      key={mod.id}
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => onSelectModifier(mod.id)}
+                      className={`text-left rounded-lg border px-3 py-2.5 transition-all flex flex-col justify-between gap-1 ${
+                        active
+                          ? 'border-slate-900 dark:border-white bg-slate-50 dark:bg-[#1B2230]'
+                          : unlocked
+                          ? 'border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/[0.04] cursor-pointer'
+                          : 'border-slate-200/70 dark:border-white/5 opacity-60 cursor-not-allowed'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          {mod.name}
+                        </span>
+                        <span className="font-mono text-[10px] font-bold studio-accent-text tabular-nums shrink-0">
+                          {active ? 'ON' : unlocked ? mod.badgeLabel : `${mod.unlockPoints}`}
+                        </span>
+                      </div>
+                      <span className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                        {unlocked ? mod.shortDesc : `Unlock at ${mod.unlockPoints.toLocaleString()} pts`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-2.5 pt-2.5 border-t border-slate-100 dark:border-white/5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="text-slate-600 dark:text-slate-300 font-medium">
+                  Master Stage Pack:{' '}
+                  <strong className="text-slate-900 dark:text-white">Pulse Dash — Obsidian Rift</strong>
+                </span>
+                <span
+                  className={
+                    progression.xp >= 500
+                      ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }
+                >
+                  {progression.xp >= 500
+                    ? 'Unlocked · Play in Pulse Dash'
+                    : `Unlocks at 500 pts (${Math.max(0, 500 - progression.xp)} pts away)`}
+                </span>
               </div>
             </div>
 

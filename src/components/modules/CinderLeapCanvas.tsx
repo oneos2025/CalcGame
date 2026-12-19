@@ -202,25 +202,26 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
     scene.add(skyGroup);
 
     // PBR Stone & Brick textures
-    const gothicStonePbr = createStoneMasonryTextures(maxAnisotropy, 3, 2, [48, 56, 74]);
-    const brickPbr = createStoneMasonryTextures(maxAnisotropy, 2, 2, [148, 52, 46]);
+    const gothicStonePbr = createStoneMasonryTextures(maxAnisotropy, 3, 2, [58, 66, 84]);
+    const slateRoofPbr = createStoneMasonryTextures(maxAnisotropy, 4, 2, [74, 82, 98]);
+    const brickPbr = createStoneMasonryTextures(maxAnisotropy, 2, 2, [148, 56, 48]);
 
-    // Parallax Gothic Spire Towers (beveled shafts, cornices, octagonal spires, arched windows)
+    // Parallax Gothic Spire Towers (atmospheric midnight slate with warm recessed bays)
     const towerMat = new THREE.MeshStandardMaterial({
       map: gothicStonePbr.map,
       normalMap: gothicStonePbr.normalMap,
       roughnessMap: gothicStonePbr.roughnessMap,
-      color: 0x1c2539,
-      roughness: 0.82,
-      metalness: 0.12,
+      color: 0x262f49,
+      roughness: 0.88,
+      metalness: 0.08,
     });
-    const spireMat = new THREE.MeshStandardMaterial({ color: 0x243047, roughness: 0.62, metalness: 0.28 });
+    const spireMat = new THREE.MeshStandardMaterial({ color: 0x2b3654, roughness: 0.72, metalness: 0.18 });
     const winMat = new THREE.MeshStandardMaterial({
       color: 0xfde68a,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 1.4,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.82,
     });
-    const winArchGeo = new THREE.CapsuleGeometry(0.22, 0.56, 4, 8);
+    const winArchGeo = new THREE.CapsuleGeometry(0.18, 0.62, 4, 8);
     const towers: { group: THREE.Group; baseIdx: number }[] = [];
 
     for (let i = 0; i < TOWER_COUNT; i++) {
@@ -261,17 +262,29 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
       map: gothicStonePbr.map,
       normalMap: gothicStonePbr.normalMap,
       roughnessMap: gothicStonePbr.roughnessMap,
-      color: 0x3b4860,
-      roughness: 0.78,
-      metalness: 0.12,
+      color: 0x434f68,
+      roughness: 0.88,
+      metalness: 0.04,
+      envMapIntensity: 0.22,
     });
     const corniceMat = new THREE.MeshStandardMaterial({
-      normalMap: gothicStonePbr.normalMap,
-      color: 0x3a475e,
-      roughness: 0.52,
-      metalness: 0.26,
+      map: slateRoofPbr.map,
+      normalMap: slateRoofPbr.normalMap,
+      roughnessMap: slateRoofPbr.roughnessMap,
+      color: 0x475569,
+      roughness: 0.92,
+      metalness: 0.04,
+      envMapIntensity: 0.18,
     });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.34, metalness: 0.45 });
+    const trimMat = new THREE.MeshStandardMaterial({
+      map: slateRoofPbr.map,
+      normalMap: slateRoofPbr.normalMap,
+      roughnessMap: slateRoofPbr.roughnessMap,
+      color: 0x334155,
+      roughness: 0.96,
+      metalness: 0.02,
+      envMapIntensity: 0.12,
+    });
     const ironMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.42, metalness: 0.74 });
     const bulbMat = new THREE.MeshStandardMaterial({
       color: 0xfef08a,
@@ -362,15 +375,15 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
     const courierScaleGroup = new THREE.Group();
     courierRoot.add(courierScaleGroup);
 
-    const cloakMat = new THREE.MeshPhysicalMaterial({ color: 0xf8fafc, roughness: 0.38, clearcoat: 0.35 });
-    const hoodMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.48 });
+    const cloakMat = new THREE.MeshPhysicalMaterial({ color: 0xf1f5f9, roughness: 0.42, clearcoat: 0.28 });
+    const hoodMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.52 });
     const scarfMat = new THREE.MeshStandardMaterial({
-      color: 0xfb923c,
-      emissive: 0x7c2d12,
-      emissiveIntensity: 0.32,
-      roughness: 0.32,
+      color: 0xf97316,
+      emissive: 0xc2410c,
+      emissiveIntensity: 0.65,
+      roughness: 0.3,
     });
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
 
     const cloakPts = [
       new THREE.Vector2(0.58, 0),
@@ -458,6 +471,26 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
     sparkMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     sparkMesh.count = 0;
     scene.add(sparkMesh);
+
+    // Subtle drifting twilight embers in the atmosphere
+    const moteCount = 38;
+    const motePos = new Float32Array(moteCount * 3);
+    for (let i = 0; i < moteCount; i++) {
+      motePos[i * 3] = (Math.random() - 0.5) * 44;
+      motePos[i * 3 + 1] = (Math.random() - 0.35) * 18;
+      motePos[i * 3 + 2] = -6 + Math.random() * 14;
+    }
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+    const moteMat = new THREE.PointsMaterial({
+      color: 0xfb923c,
+      size: 0.16,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+    });
+    const ambientMotes = new THREE.Points(moteGeo, moteMat);
+    scene.add(ambientMotes);
 
     const updateSize = () => {
       studio.resize(mount.clientWidth, mount.clientHeight, camera);
@@ -698,6 +731,15 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
       );
       camera.lookAt(1.5, 0.5 + footWorldY * 0.15, 0);
 
+      // Gently drift twilight embers across screen
+      const mArr = moteGeo.attributes.position.array as Float32Array;
+      for (let i = 0; i < moteCount; i++) {
+        mArr[i * 3] -= (1.1 + (i % 4) * 0.35) * dt;
+        mArr[i * 3 + 1] += Math.sin(s.elapsed * 1.4 + i) * 0.35 * dt;
+        if (mArr[i * 3] < -22) mArr[i * 3] = 22;
+      }
+      moteGeo.attributes.position.needsUpdate = true;
+
       updateShaderTime(skyDome.material, s.elapsed);
       studio.render(camera);
     });
@@ -713,6 +755,8 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
       document.removeEventListener('visibilitychange', clearInputs);
       facadeTex.dispose();
       shadowTex.dispose();
+      moteGeo.dispose();
+      moteMat.dispose();
       studio.dispose();
     };
   }, []);

@@ -395,12 +395,12 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
         color: 0xffffff,
         map: asphaltTex.map,
         normalMap: asphaltTex.normalMap,
-        normalScale: new THREE.Vector2(0.55, 0.55),
+        normalScale: new THREE.Vector2(0.22, 0.22),
         bumpMap: asphaltTex.bumpMap,
-        bumpScale: 0.05,
+        bumpScale: 0.02,
         roughnessMap: asphaltTex.roughnessMap,
-        roughness: 0.8,
-        metalness: 0.06,
+        roughness: 0.9,
+        metalness: 0.02,
       })
     );
     asphaltRibbon.receiveShadow = true;
@@ -533,7 +533,7 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
 
     // Sleek Curved Tubular Start/Finish Arch + Checkered Strip + U-Bracket Starting Grid
     const checkerTex = createCheckeredLineTexture(maxAnisotropy);
-    const startBannerTex = createBannerTexture('SPEED RUSH · START / FINISH', '#F97316', '#0F172A', maxAnisotropy);
+    const startBannerTex = createBannerTexture('APEX CIRCUIT · START / FINISH', '#F97316', '#0F172A', maxAnisotropy);
     {
       const startPt = TRACK_POINTS[0];
       const startAng = getTrackTangent(0);

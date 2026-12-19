@@ -9,8 +9,10 @@ import {
   resetPulseDashAttempt,
   stepPulseDash,
 } from '../../engines/pulse-dash/engine';
+import { Lock } from 'lucide-react';
 import { soundEngine } from '../../utils/audio';
-import { createSkyGradientDome, createTechPanelPBRTextures } from '../../utils/threeMaterials';
+import { loadProgression, subscribeProgression } from '../../utils/progression';
+import { createSkyGradientDome } from '../../utils/threeMaterials';
 import {
   createAirfoilWingGeometry,
   createBeveledBox,
@@ -36,27 +38,80 @@ const _color = new THREE.Color();
 
 function createTrackTileTexture(accentHex: number, maxAniso: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
   const accent = `#${accentHex.toString(16).padStart(6, '0')}`;
 
-  ctx.fillStyle = '#070b14';
-  ctx.fillRect(0, 0, 256, 256);
+  // Matte obsidian carbon deck with subtle longitudinal brushing
+  ctx.fillStyle = '#090d16';
+  ctx.fillRect(0, 0, 512, 512);
 
-  // Subtle internal panel
-  ctx.fillStyle = '#0d1526';
-  ctx.fillRect(10, 10, 236, 236);
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+  for (let y = 0; y < 512; y += 4) {
+    ctx.fillStyle = y % 8 === 0 ? 'rgba(255,255,255,0.018)' : 'rgba(0,0,0,0.08)';
+    ctx.fillRect(0, y, 512, 2);
+  }
+
+  // Clean architectural slate tile inset
+  ctx.fillStyle = '#0e1422';
+  ctx.fillRect(14, 14, 484, 484);
+
+  // Subtle machined seam bevels
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
   ctx.lineWidth = 3;
-  ctx.strokeRect(24, 24, 208, 208);
+  ctx.strokeRect(14, 14, 484, 484);
 
-  // Crisp glowing grid seam
+  // Subtle recessed center guide chevron
   ctx.strokeStyle = accent;
-  ctx.globalAlpha = 0.65;
-  ctx.lineWidth = 6;
-  ctx.strokeRect(3, 3, 250, 250);
+  ctx.globalAlpha = 0.28;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(190, 170);
+  ctx.lineTo(290, 256);
+  ctx.lineTo(190, 342);
+  ctx.stroke();
+
+  // Crisp subtle edge accent rail stripe
+  ctx.globalAlpha = 0.42;
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, 512, 8);
+  ctx.fillRect(0, 504, 512, 8);
   ctx.globalAlpha = 1;
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = maxAniso;
+  return tex;
+}
+
+function createMonolithFacadeTexture(maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#0c1220';
+  ctx.fillRect(0, 0, 256, 512);
+
+  // Clean architectural precast horizontal seams
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.08)';
+  for (let y = 0; y < 512; y += 64) {
+    ctx.fillRect(0, y, 256, 2);
+  }
+
+  // Tall slim recessed window slits
+  for (let col = 0; col < 3; col++) {
+    const x = 44 + col * 72;
+    ctx.fillStyle = '#070a12';
+    ctx.fillRect(x, 42, 22, 428);
+    for (let row = 0; row < 10; row++) {
+      if ((col * 7 + row * 3) % 5 === 0) continue;
+      ctx.fillStyle = row % 3 === 0 ? 'rgba(186, 230, 253, 0.22)' : 'rgba(148, 163, 184, 0.1)';
+      ctx.fillRect(x + 3, 52 + row * 40, 16, 24);
+    }
+  }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -170,10 +225,15 @@ class PulseBeatSynth {
 
 export function PulseDashCanvas({ phase, runId, touchControls, onSessionEnd }: PulseDashCanvasProps) {
   const [courseId, setCourseId] = useState<DashCourseId>('stereo');
+  const [studioXp, setStudioXp] = useState<number>(() => loadProgression().xp);
   const [attemptLabel, setAttemptLabel] = useState(1);
   const [bestPctLabel, setBestPctLabel] = useState(0);
   const [coinsLabel, setCoinsLabel] = useState(0);
   const [modeLabel, setModeLabel] = useState<'CUBE' | 'SHIP'>('CUBE');
+
+  useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
 
   const mountRef = useRef<HTMLDivElement>(null);
   const pctTextRef = useRef<HTMLSpanElement>(null);
@@ -231,21 +291,21 @@ export function PulseDashCanvas({ phase, runId, touchControls, onSessionEnd }: P
 
     const studio = createStudioScene(mount, {
       backgroundColor: 0x060913,
-      fogColor: 0x0c0a24,
-      fogExp2: 0.0082,
-      exposure: 1.2,
+      fogColor: 0x0b1020,
+      fogExp2: 0.0085,
+      exposure: 1.12,
       envTheme: 'neon',
-      bloom: { strength: 0.46, radius: 0.44, threshold: 0.8 },
+      bloom: { strength: 0.34, radius: 0.38, threshold: 0.86 },
     });
     const { scene, renderer, maxAnisotropy } = studio;
     renderer.domElement.setAttribute('data-testid', 'pulse-dash-canvas');
 
-    const skyDome = createSkyGradientDome('#050314', '#1d0e42', '#6b185c', {
-      starDensity: 0.75,
+    const skyDome = createSkyGradientDome('#050814', '#101936', '#281e42', {
+      starDensity: 0.55,
       cloudDensity: 0,
-      nebulaColor: 0xec4899,
-      sunDir: [0.32, 0.14, -0.94],
-      sunColor: 0xf43f5e,
+      nebulaColor: 0x38bdf8,
+      sunDir: [0.35, 0.16, -0.92],
+      sunColor: 0x38bdf8,
     });
     scene.add(skyDome);
 
@@ -276,74 +336,80 @@ export function PulseDashCanvas({ phase, runId, touchControls, onSessionEnd }: P
     const courseGroup = new THREE.Group();
     scene.add(courseGroup);
 
-    // Scrolling Ground Floor + Tech Panel Normal/Roughness & Outrun Sub-Grid
+    // Matte Obsidian Carbon Runway + Clean Recessed Sub-Deck
     let floorTex = createTrackTileTexture(stateRef.current.course.accentHex, maxAnisotropy);
-    floorTex.repeat.set(90, 4);
-    const techPbr = createTechPanelPBRTextures('#0d1526', '#38bdf8', maxAnisotropy, 90, 4);
+    floorTex.repeat.set(64, 2);
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
-      normalMap: techPbr.normalMap,
-      roughnessMap: techPbr.roughnessMap,
-      roughness: 0.34,
-      metalness: 0.52,
+      roughness: 0.72,
+      metalness: 0.22,
     });
-    const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(360, 2.4, 8.5), floorMat);
-    floorMesh.position.set(140, -1.2, 0);
+    const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(380, 2.4, 8.6), floorMat);
+    floorMesh.position.set(148, -1.2, 0);
     floorMesh.receiveShadow = true;
     scene.add(floorMesh);
 
-    const subGridTex = createTrackTileTexture(0xa855f7, maxAnisotropy);
-    subGridTex.repeat.set(120, 24);
+    const subGridTex = createTrackTileTexture(0x334155, maxAnisotropy);
+    subGridTex.repeat.set(80, 16);
     const subGrid = new THREE.Mesh(
-      new THREE.PlaneGeometry(420, 90),
+      new THREE.PlaneGeometry(440, 96),
       new THREE.MeshStandardMaterial({
         map: subGridTex,
-        roughness: 0.55,
-        metalness: 0.4,
-        emissive: 0x3b0764,
-        emissiveIntensity: 0.35,
+        color: 0x0f172a,
+        roughness: 0.88,
+        metalness: 0.15,
       })
     );
     subGrid.rotation.x = -Math.PI * 0.5;
-    subGrid.position.set(140, -2.5, -24);
+    subGrid.position.set(148, -2.55, -26);
     scene.add(subGrid);
 
-    // Ground Cylindrical Neon Conduit Rails
-    const railMat = new THREE.MeshBasicMaterial({ color: stateRef.current.course.accentHex });
-    const railGeo = new THREE.CylinderGeometry(0.055, 0.055, 360, 8);
+    // Sleek Brushed Conduit Rails
+    const railMat = new THREE.MeshStandardMaterial({
+      color: stateRef.current.course.accentHex,
+      emissive: stateRef.current.course.accentHex,
+      emissiveIntensity: 0.85,
+      roughness: 0.3,
+      metalness: 0.4,
+    });
+    const railGeo = new THREE.CylinderGeometry(0.055, 0.055, 380, 8);
     railGeo.rotateZ(Math.PI * 0.5);
     const frontRail = new THREE.Mesh(railGeo, railMat);
-    frontRail.position.set(140, 0.03, 2.4);
+    frontRail.position.set(148, 0.03, 2.45);
     const backRail = new THREE.Mesh(railGeo, railMat);
-    backRail.position.set(140, 0.03, -2.4);
+    backRail.position.set(148, 0.03, -2.45);
     scene.add(frontRail, backRail);
 
-    // Beat-Synced Beveled Background Equalizer Monoliths
-    const monoPbr = createTechPanelPBRTextures('#0f172a', '#22d3ee', maxAnisotropy, 1, 3);
+    // Clean Slate Architectural Background Monoliths with Vertical Window Slits
+    const monolithFacadeTex = createMonolithFacadeTexture(maxAnisotropy);
     const monolithMat = new THREE.MeshStandardMaterial({
-      map: monoPbr.map,
-      normalMap: monoPbr.normalMap,
-      roughnessMap: monoPbr.roughnessMap,
-      roughness: 0.4,
-      metalness: 0.62,
+      map: monolithFacadeTex,
+      roughness: 0.78,
+      metalness: 0.28,
+    });
+    const monolithCapMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.52,
+      metalness: 0.5,
     });
     const monolithTrimMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x38bdf8,
-      emissiveIntensity: 1.4,
+      emissiveIntensity: 0.95,
     });
     const monoliths: { group: THREE.Group; baseIdx: number; baseH: number }[] = [];
     for (let i = 0; i < MONOLITH_COUNT; i++) {
       const g = new THREE.Group();
-      const h = 8 + ((i * 5) % 10);
-      const body = new THREE.Mesh(createBeveledBox(2.8, h, 2.8, 0.24, 2), monolithMat);
+      const h = 9 + ((i * 5) % 12);
+      const w = 3.0 + (i % 2) * 0.7;
+      const body = new THREE.Mesh(createBeveledBox(w, h, 3.0, 0.16, 2), monolithMat);
       body.position.y = h * 0.5 - 2;
-      const band = new THREE.Mesh(createBeveledBox(2.96, 0.26, 2.96, 0.08, 2), monolithTrimMat);
-      band.position.y = h - 2.6;
-      const crown = new THREE.Mesh(createBeveledBox(1.85, 1.3, 1.85, 0.16, 2), monolithMat);
-      crown.position.y = h - 1.5;
+      const band = new THREE.Mesh(createBeveledBox(w + 0.14, 0.18, 3.14, 0.04, 1), monolithTrimMat);
+      band.position.y = h - 2.35;
+      const crown = new THREE.Mesh(createBeveledBox(w * 0.68, 1.05, 2.1, 0.12, 2), monolithCapMat);
+      crown.position.y = h - 1.45;
       g.add(body, band, crown);
-      g.position.z = -12 - (i % 3) * 5;
+      g.position.z = -13 - (i % 3) * 5.2;
       scene.add(g);
       monoliths.push({ group: g, baseIdx: i, baseH: h });
     }
@@ -461,7 +527,7 @@ export function PulseDashCanvas({ phase, runId, touchControls, onSessionEnd }: P
       // Refresh track & cube accents
       floorTex.dispose();
       floorTex = createTrackTileTexture(accent, maxAnisotropy);
-      floorTex.repeat.set(90, 4);
+      floorTex.repeat.set(64, 2);
       floorMat.map = floorTex;
       floorMat.needsUpdate = true;
 
@@ -473,6 +539,7 @@ export function PulseDashCanvas({ phase, runId, touchControls, onSessionEnd }: P
       facePlateMat.needsUpdate = true;
 
       railMat.color.setHex(accent);
+      railMat.emissive.setHex(accent);
       monolithTrimMat.color.setHex(accent);
       monolithTrimMat.emissive.setHex(accent);
       rimLight.color.setHex(secondary);
@@ -822,6 +889,8 @@ export function PulseDashCanvas({ phase, runId, touchControls, onSessionEnd }: P
       document.removeEventListener('visibilitychange', clearInputs);
       clearCourseObjects();
       floorTex.dispose();
+      subGridTex.dispose();
+      monolithFacadeTex.dispose();
       cubeTex.dispose();
       studio.dispose();
     };
@@ -838,21 +907,29 @@ export function PulseDashCanvas({ phase, runId, touchControls, onSessionEnd }: P
             <div className="flex flex-wrap items-center gap-3 bg-[#101625]/95 border border-white/15 rounded-xl px-3.5 py-2.5 shadow-lg">
               <div>
                 <div className="text-[10px] uppercase tracking-wider text-slate-400">Course</div>
-                <div className="flex items-center gap-1 mt-1">
+                <div className="flex flex-wrap items-center gap-1 mt-1">
                   {DASH_COURSES.map((c) => {
                     const active = courseId === c.id;
+                    const reqPts = c.unlockPoints ?? 0;
+                    const unlocked = studioXp >= reqPts;
                     return (
                       <button
                         key={c.id}
                         type="button"
-                        onClick={() => setCourseId(c.id)}
-                        className={`px-2 py-0.5 text-[11px] font-semibold rounded transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-cyan-400 text-[#070B14]'
-                            : 'bg-[#182034] text-slate-300 hover:text-white'
+                        disabled={!unlocked}
+                        title={unlocked ? `${c.name} · ${c.difficulty}` : `Unlocks at ${reqPts} studio pts`}
+                        onClick={() => unlocked && setCourseId(c.id)}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded transition-colors ${
+                          !unlocked
+                            ? 'bg-[#121826] text-slate-500 border border-white/5 cursor-not-allowed'
+                            : active
+                              ? 'bg-cyan-400 text-[#070B14] cursor-pointer'
+                              : 'bg-[#182034] text-slate-300 hover:text-white cursor-pointer'
                         }`}
                       >
-                        {c.name}
+                        {!unlocked && <Lock className="w-2.5 h-2.5" />}
+                        <span>{c.name}</span>
+                        {!unlocked && <span className="font-mono text-[9px] text-slate-500">{reqPts}</span>}
                       </button>
                     );
                   })}

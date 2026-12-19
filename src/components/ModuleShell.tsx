@@ -28,7 +28,12 @@ import { MusicTheme, soundEngine } from '../utils/audio';
 import { sanitizeOperatorName } from '../utils/cloudSync';
 import { triggerGamepadRumble, useGamepadStatus } from '../utils/gamepad';
 import { TIMED_MODULES } from '../utils/metrics';
-import { ProgressionUpdateResult } from '../utils/progression';
+import {
+  getStudioModifierById,
+  isModifierUnlocked,
+  loadProgression,
+  ProgressionUpdateResult,
+} from '../utils/progression';
 import { buildRoomInviteUrl, SharedRoomDoc } from '../utils/roomLogic';
 import {
   createSharedRoom,
@@ -317,7 +322,17 @@ export function ModuleShell({
   const handleSessionEnd = useCallback(
     (rawOutcome: RunOutcome) => {
       if (phaseRef.current === 'complete') return;
-      const recorded = onRecordMetric(rawOutcome.score, rawOutcome.won, rawOutcome.timeMs);
+      const prog = loadProgression();
+      const mod = isModifierUnlocked(prog.selectedModifierId, prog.xp)
+        ? getStudioModifierById(prog.selectedModifierId)
+        : null;
+      const applyMod = mod && mod.id !== 'standard' && !rawOutcome.timeMs && rawOutcome.score > 0;
+      const finalScore = applyMod ? Math.round(rawOutcome.score * mod.scoreMultiplier) : rawOutcome.score;
+      const finalSummary = applyMod
+        ? `${rawOutcome.summaryLabel} · ${mod.name} (${mod.badgeLabel})`
+        : rawOutcome.summaryLabel;
+
+      const recorded = onRecordMetric(finalScore, rawOutcome.won, rawOutcome.timeMs);
       const pair = activePairRoomRef.current;
       if (
         pair &&
@@ -329,7 +344,7 @@ export function ModuleShell({
         void submitBenchmarkPairOutcome({
           room: pair,
           user,
-          value: rawOutcome.score,
+          value: finalScore,
           timeMs: rawOutcome.timeMs,
         }).catch(() => {});
       }
@@ -337,6 +352,8 @@ export function ModuleShell({
       triggerGamepadRumble(rawOutcome.won ? 'win' : 'damage');
       setOutcome({
         ...rawOutcome,
+        score: finalScore,
+        summaryLabel: finalSummary,
         isNewBest: recorded.isNewBest,
         best: recorded.bestValue,
         progressionUpdate: recorded.progressionUpdate,

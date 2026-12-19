@@ -809,8 +809,8 @@ export function createFormulaCarGroup(options: FormulaCarOptions = {}): {
         clearcoat: 1.0,
       });
   const canopy = new THREE.Mesh(new THREE.SphereGeometry(1.15, 22, 16), canopyMat);
-  canopy.position.set(-0.22, 1.04, 0);
-  canopy.scale.set(1.92, 0.56, 0.94);
+  canopy.position.set(-0.22, 0.96, 0);
+  canopy.scale.set(1.88, 0.42, 0.88);
   canopy.castShadow = !isGhost;
   group.add(canopy);
 
@@ -956,15 +956,19 @@ export function createCurvedStartArch(
 ): THREE.Group {
   const gantry = new THREE.Group();
 
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.28, metalness: 0.78 });
-  const orangeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.26, metalness: 0.35 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.78 });
+  const gunmetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.32, metalness: 0.78 });
+  const orangeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.28, metalness: 0.35 });
   const darkHousingMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.36, metalness: 0.5 });
 
   for (const sideZ of [-halfSpanZ, halfSpanZ]) {
     const footing = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.55, 1.2, 20), steelMat);
     footing.position.set(0, 0.6, sideZ);
     footing.castShadow = true;
-    gantry.add(footing);
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(1.16, 0.08, 8, 22), orangeMat);
+    collar.rotation.x = Math.PI * 0.5;
+    collar.position.set(0, 1.18, sideZ);
+    gantry.add(footing, collar);
   }
 
   for (const dx of [-0.6, 0.6]) {
@@ -975,7 +979,7 @@ export function createCurvedStartArch(
       new THREE.Vector3(dx, 8.2, halfSpanZ * 0.76),
       new THREE.Vector3(dx, 0.85, halfSpanZ),
     ]);
-    const archTube = new THREE.Mesh(new THREE.TubeGeometry(archCurve, 34, 0.34, 12, false), orangeMat);
+    const archTube = new THREE.Mesh(new THREE.TubeGeometry(archCurve, 34, 0.34, 12, false), gunmetalMat);
     archTube.castShadow = true;
     gantry.add(archTube);
   }

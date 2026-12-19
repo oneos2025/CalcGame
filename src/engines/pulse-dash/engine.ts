@@ -289,7 +289,7 @@ function buildCourseGeometry(courseId: DashCourseId): {
     addPad(227, 0);
     addSpikes(231, 4);
     addSpikes(241, 2);
-  } else {
+  } else if (courseId === 'void') {
     // Apex Void (Insane)
     addSpikes(16, 3);
     addPad(25, 0);

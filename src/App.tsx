@@ -36,11 +36,13 @@ import {
 import {
   applyStudioAccentTheme,
   evaluateProgressionRun,
+  isModifierUnlocked,
   isThemeUnlocked,
   loadProgression,
   ProgressionState,
   ProgressionUpdateResult,
   saveProgression,
+  StudioModifierId,
   StudioThemeId,
 } from './utils/progression';
 import { parseInviteParams } from './utils/roomLogic';
@@ -63,6 +65,7 @@ const NovaTrench3D = lazy(() => import('./components/modules/NovaTrench3D').then
 const SolarisTable3D = lazy(() => import('./components/modules/SolarisTable3D').then((m) => ({ default: m.SolarisTable3D })));
 const StrataBreaker3D = lazy(() => import('./components/modules/StrataBreaker3D').then((m) => ({ default: m.StrataBreaker3D })));
 const AetherRelay3D = lazy(() => import('./components/modules/AetherRelay3D').then((m) => ({ default: m.AetherRelay3D })));
+const DriftRink3D = lazy(() => import('./components/modules/DriftRink3D').then((m) => ({ default: m.DriftRink3D })));
 
 interface ActiveSession {
   moduleId: ModuleId;
@@ -209,6 +212,15 @@ export default function App() {
     setProgression((prev) => {
       if (!isThemeUnlocked(themeId, prev.xp)) return prev;
       const next: ProgressionState = { ...prev, selectedThemeId: themeId };
+      saveProgression(next);
+      return next;
+    });
+  }, []);
+
+  const handleSelectStudioModifier = useCallback((modifierId: StudioModifierId) => {
+    setProgression((prev) => {
+      if (!isModifierUnlocked(modifierId, prev.xp)) return prev;
+      const next: ProgressionState = { ...prev, selectedModifierId: modifierId };
       saveProgression(next);
       return next;
     });
@@ -435,6 +447,12 @@ export default function App() {
                     <AetherRelay3D phase={phase} runId={runId} touchControls={touchControls} onSessionEnd={onSessionEnd} />
                   </Suspense>
                 );
+              case 'drift-rink':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <DriftRink3D phase={phase} runId={runId} touchControls={touchControls} onSessionEnd={onSessionEnd} />
+                  </Suspense>
+                );
             }
           }}
         />
@@ -449,6 +467,7 @@ export default function App() {
           onLaunchModule={handleLaunchModule}
           onLaunchSharedRoom={handleLaunchSharedRoom}
           onSelectTheme={handleSelectStudioTheme}
+          onSelectModifier={handleSelectStudioModifier}
           onResetRecords={handleResetRecords}
           onBackToCalculator={handleExitToCalculator}
         />
